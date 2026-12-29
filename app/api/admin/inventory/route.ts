@@ -13,13 +13,35 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { sku, size, newPhysical, reason } = body;
+    const { sku, id, size, newPhysical, sizesMap, reason } = body;
 
-    if (!sku || !size || typeof newPhysical !== "number") {
-      return NextResponse.json({ error: "SKU, Talla y nueva cantidad física son requeridos." }, { status: 400 });
+    const target = sku || id;
+    if (!target) {
+      return NextResponse.json({ error: "SKU o ID del producto es requerido." }, { status: 400 });
     }
 
-    const success = db.updateStock(sku, size, newPhysical, reason || "Ajuste manual desde panel");
+    // Batch update of all sizes for a single product
+    if (sizesMap && typeof sizesMap === "object") {
+      const updated = db.updateProductVariantsStock(
+        target,
+        sizesMap,
+        reason || "Actualización de existencias por talla"
+      );
+      if (!updated) {
+        return NextResponse.json({ error: "Producto no encontrado." }, { status: 404 });
+      }
+      return NextResponse.json({ success: true, product: updated });
+    }
+
+    // Single size adjustment
+    if (!size || typeof newPhysical !== "number") {
+      return NextResponse.json(
+        { error: "Talla y nueva cantidad física son requeridos." },
+        { status: 400 }
+      );
+    }
+
+    const success = db.updateStock(target, size, newPhysical, reason || "Ajuste manual desde panel");
     if (!success) {
       return NextResponse.json({ error: "No se pudo actualizar el inventario." }, { status: 404 });
     }
@@ -29,4 +51,3 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Error al ajustar inventario." }, { status: 500 });
   }
 }
-

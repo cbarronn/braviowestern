@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useParams, useRouter } from "next/navigation";
 import { PRODUCTS_CATALOG } from "@/lib/data/products";
+import { Product } from "@/lib/types";
 import { useCommerceStore } from "@/lib/store/commerce-store";
 import { ArrowLeft, Check, ShieldCheck, Truck, RotateCcw } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
@@ -15,17 +16,50 @@ export default function ProductDetailPage() {
   const router = useRouter();
   const slug = (params?.slug as string) || "bota-sinaloa-gamuza-arena";
 
-  const product = PRODUCTS_CATALOG.find(
-    (p) => p.slug === slug || p.id === slug || p.sku.toLowerCase() === slug.toLowerCase()
-  ) || PRODUCTS_CATALOG[0];
+  const staticFallback =
+    PRODUCTS_CATALOG.find(
+      (p) => p.slug === slug || p.id === slug || p.sku.toLowerCase() === slug.toLowerCase()
+    ) || PRODUCTS_CATALOG[0];
 
+  const [product, setProduct] = useState<Product>(staticFallback);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [selectedSize, setSelectedSize] = useState(product.variants[0]?.size || "27 MX");
+  const [selectedSize, setSelectedSize] = useState(
+    staticFallback.variants.find((v) => v.stock > 0)?.size || staticFallback.variants[0]?.size || "27 MX"
+  );
   const [isAdded, setIsAdded] = useState(false);
 
-  const { addToCart, openCart } = useCommerceStore();
+  // Sync live price, status & per-size inventory from backend
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/products?slug=${encodeURIComponent(slug)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.product) {
+          const liveProd: Product = data.product;
+          setProduct(liveProd);
+          const firstInStock = liveProd.variants.find((v) => v.stock > 0);
+          if (firstInStock) {
+            setSelectedSize((prev) => {
+              const prevVariant = liveProd.variants.find((v) => v.size === prev);
+              return prevVariant && prevVariant.stock > 0 ? prev : firstInStock.size;
+            });
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [slug]);
+
+  const totalStock = product.variants.reduce((acc, v) => acc + Math.max(0, v.stock), 0);
+  const selectedVariant = product.variants.find((v) => v.size === selectedSize);
+  const isOutOfStock = totalStock <= 0 || !selectedVariant || selectedVariant.stock <= 0;
+
+  const { addToCart } = useCommerceStore();
 
   const handleAddToCart = () => {
+    if (isOutOfStock) return;
     addToCart({
       productId: product.id,
       sku: product.sku,
@@ -39,6 +73,7 @@ export default function ProductDetailPage() {
   };
 
   const handleBuyNow = () => {
+    if (isOutOfStock) return;
     addToCart({
       productId: product.id,
       sku: product.sku,
@@ -122,22 +157,30 @@ export default function ProductDetailPage() {
             </div>
 
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {product.variants.map((v) => (
-                <button
-                  key={v.size}
-                  onClick={() => setSelectedSize(v.size)}
-                  className={`py-3 px-2 text-center transition-all border ${
-                    selectedSize === v.size
-                      ? "bg-[#5E1C23] text-white border-[#5E1C23] font-bold shadow-xs"
-                      : "bg-white text-[#605246] hover:bg-[#F4F7F9] border-[#B1C7D4]"
-                  }`}
-                >
-                  <span className="block font-mono text-sm">{v.size.replace(" MX", "")}</span>
-                  <span className="block text-[9px] font-[SpaceGrotesk] opacity-75 uppercase">
-                    {v.stock} disp.
-                  </span>
-                </button>
-              ))}
+              {product.variants.map((v) => {
+                const soldOut = v.stock <= 0;
+                const isSelected = selectedSize === v.size && !soldOut;
+                return (
+                  <button
+                    key={v.size}
+                    type="button"
+                    disabled={soldOut}
+                    onClick={() => !soldOut && setSelectedSize(v.size)}
+                    className={`py-3 px-2 text-center transition-all border ${
+                      soldOut
+                        ? "bg-[#F4F7F9] text-[#849AAD]/60 border-[#B1C7D4]/40 cursor-not-allowed line-through"
+                        : isSelected
+                        ? "bg-[#5E1C23] text-white border-[#5E1C23] font-bold shadow-xs"
+                        : "bg-white text-[#605246] hover:bg-[#F4F7F9] border-[#B1C7D4]"
+                    }`}
+                  >
+                    <span className="block font-mono text-sm">{v.size.replace(" MX", "")}</span>
+                    <span className="block text-[9px] font-[SpaceGrotesk] opacity-80 uppercase no-underline">
+                      {soldOut ? "Agotado" : `${v.stock} disp.`}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -145,13 +188,18 @@ export default function ProductDetailPage() {
           <div className="space-y-3 pt-2">
             <button
               onClick={handleAddToCart}
+              disabled={isOutOfStock}
               className={`w-full py-4 px-6 font-[SpaceGrotesk] text-xs font-bold tracking-widest uppercase transition-all duration-300 flex items-center justify-center gap-2 shadow-sm ${
-                isAdded
+                isOutOfStock
+                  ? "bg-gray-300 text-gray-600 cursor-not-allowed"
+                  : isAdded
                   ? "bg-emerald-700 text-white"
                   : "bg-[#5E1C23] hover:bg-[#47151a] text-white"
               }`}
             >
-              {isAdded ? (
+              {isOutOfStock ? (
+                <span>SIN EXISTENCIA EN ESTA TALLA</span>
+              ) : isAdded ? (
                 <>
                   <Check className="w-4 h-4" />
                   <span>AGREGADO AL CARRITO</span>
@@ -163,7 +211,8 @@ export default function ProductDetailPage() {
 
             <button
               onClick={handleBuyNow}
-              className="w-full py-3.5 px-6 font-[SpaceGrotesk] text-xs font-bold tracking-widest uppercase transition-all duration-300 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246]"
+              disabled={isOutOfStock}
+              className="w-full py-3.5 px-6 font-[SpaceGrotesk] text-xs font-bold tracking-widest uppercase transition-all duration-300 bg-white hover:bg-[#F4F7F9] disabled:opacity-40 disabled:cursor-not-allowed border border-[#B1C7D4] text-[#605246]"
             >
               COMPRAR AHORA (CHECKOUT RÁPIDO)
             </button>

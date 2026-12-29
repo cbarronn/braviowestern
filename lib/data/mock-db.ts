@@ -834,16 +834,32 @@ class MockDatabase {
   }
 
   // Inventory Management
+  private normalizeSizeKey(size: string): string {
+    return size.replace(/\s*MX$/i, "").trim();
+  }
+
   getInventory(): InventoryRecord[] {
     return this.products.map(p => {
       const sizesRecord: Record<string, { physical: number; reserved: number; available: number }> = {};
       let totalPhysical = 0;
       let totalReserved = 0;
 
-      ["25", "25.5", "26", "26.5", "27", "27.5", "28", "28.5", "29", "29.5", "30"].forEach((sz, i) => {
-        // Derive initial consistent stock based on variant or hash
-        const physical = (p.variants?.find(v => v.size.includes(sz))?.stock || ((i * 3 + 5) % 12));
-        const reserved = Math.min(physical, (i % 2));
+      const baseSizes =
+        p.gender === "mujer"
+          ? ["22", "22.5", "23", "23.5", "24", "24.5", "25", "25.5", "26"]
+          : ["25", "25.5", "26", "26.5", "27", "27.5", "28", "28.5", "29", "29.5", "30"];
+
+      const allSizeKeys = Array.from(
+        new Set([
+          ...baseSizes,
+          ...(p.variants || []).map(v => this.normalizeSizeKey(v.size)),
+        ])
+      ).sort((a, b) => Number(a) - Number(b));
+
+      allSizeKeys.forEach((sz) => {
+        const variant = p.variants?.find(v => this.normalizeSizeKey(v.size) === sz);
+        const physical = variant !== undefined ? Math.max(0, Number(variant.stock)) : 0;
+        const reserved = 0;
         const available = Math.max(0, physical - reserved);
         sizesRecord[sz] = { physical, reserved, available };
         totalPhysical += physical;
@@ -857,22 +873,147 @@ class MockDatabase {
         sizes: sizesRecord,
         totalPhysical,
         totalAvailable: totalPhysical - totalReserved,
-        reorderLevel: 8,
+        reorderLevel: 5,
       };
     });
   }
 
   updateStock(sku: string, size: string, newPhysical: number, reason: string): boolean {
-    const product = this.products.find(p => p.sku === sku);
+    const product = this.products.find(p => p.sku === sku || p.id === sku);
     if (!product) return false;
-    const vIdx = product.variants.findIndex(v => v.size.includes(size));
+    const targetKey = this.normalizeSizeKey(size);
+    const cleanQty = Math.max(0, Math.floor(Number(newPhysical)));
+    const vIdx = product.variants.findIndex(v => this.normalizeSizeKey(v.size) === targetKey);
     if (vIdx > -1) {
-      product.variants[vIdx].stock = newPhysical;
+      product.variants[vIdx].stock = cleanQty;
     } else {
-      product.variants.push({ size: `${size} MX`, stock: newPhysical, sku: `${sku}-${size}` });
+      product.variants.push({
+        size: `${targetKey} MX`,
+        stock: cleanQty,
+        sku: `${product.sku}-${targetKey.replace(".", "")}`,
+      });
     }
-    this.addAudit("STOCK_ADJUSTMENT", "Inventory", sku, `Ajuste de inventario en talla ${size} a ${newPhysical} pares. Motivo: ${reason}`);
+    const totalStock = product.variants.reduce((acc, v) => acc + Math.max(0, v.stock), 0);
+    product.available = product.status === "active" && totalStock > 0;
+    this.addAudit(
+      "STOCK_ADJUSTMENT",
+      "Inventory",
+      product.sku,
+      `Ajuste de inventario en talla ${targetKey} MX a ${cleanQty} pares. Motivo: ${reason}`
+    );
     return true;
+  }
+
+  updateProductVariantsStock(
+    idOrSku: string,
+    sizesMap: Record<string, number>,
+    reason = "Actualización de tallas desde catálogo"
+  ): Product | null {
+    const product = this.products.find(p => p.id === idOrSku || p.sku === idOrSku);
+    if (!product) return null;
+
+    for (const [rawSize, rawQty] of Object.entries(sizesMap)) {
+      const targetKey = this.normalizeSizeKey(rawSize);
+      const cleanQty = Math.max(0, Math.floor(Number(rawQty) || 0));
+      const vIdx = product.variants.findIndex(v => this.normalizeSizeKey(v.size) === targetKey);
+      if (vIdx > -1) {
+        product.variants[vIdx].stock = cleanQty;
+      } else {
+        product.variants.push({
+          size: `${targetKey} MX`,
+          stock: cleanQty,
+          sku: `${product.sku}-${targetKey.replace(".", "")}`,
+        });
+      }
+    }
+
+    const totalStock = product.variants.reduce((acc, v) => acc + Math.max(0, v.stock), 0);
+    product.available = product.status === "active" && totalStock > 0;
+
+    this.addAudit(
+      "STOCK_BULK_SIZE_UPDATE",
+      "Inventory",
+      product.sku,
+      `${reason}. Stock total actual: ${totalStock} pares.`
+    );
+    return product;
+  }
+
+  bulkUpdatePrices(params: {
+    scope: "all" | "selected" | "gender" | "collection";
+    ids?: string[];
+    gender?: string;
+    collectionId?: string;
+    mode: "percent_increase" | "percent_decrease" | "fixed_increase" | "fixed_decrease" | "set_exact";
+    value: number;
+    saveCompareAt?: boolean;
+    rounding?: "none" | "nearest_10" | "end_99";
+  }): { updatedCount: number; products: Product[] } {
+    const val = Number(params.value);
+    if (!Number.isFinite(val) || val < 0) {
+      throw new Error("El valor de ajuste debe ser un número válido mayor o igual a 0.");
+    }
+
+    const targets = this.products.filter((p) => {
+      if (params.scope === "selected") {
+        return Array.isArray(params.ids) && (params.ids.includes(p.id) || params.ids.includes(p.sku));
+      }
+      if (params.scope === "gender" && params.gender) {
+        return p.gender?.toLowerCase() === params.gender.toLowerCase();
+      }
+      if (params.scope === "collection" && params.collectionId) {
+        return p.collectionId?.toLowerCase() === params.collectionId.toLowerCase();
+      }
+      return true;
+    });
+
+    const updatedProducts: Product[] = [];
+
+    for (const p of targets) {
+      const oldPrice = p.price;
+      let nextPrice = oldPrice;
+
+      switch (params.mode) {
+        case "percent_increase":
+          nextPrice = oldPrice * (1 + val / 100);
+          break;
+        case "percent_decrease":
+          nextPrice = oldPrice * (1 - val / 100);
+          break;
+        case "fixed_increase":
+          nextPrice = oldPrice + val;
+          break;
+        case "fixed_decrease":
+          nextPrice = oldPrice - val;
+          break;
+        case "set_exact":
+          nextPrice = val;
+          break;
+      }
+
+      nextPrice = Math.max(1, Math.round(nextPrice));
+
+      if (params.rounding === "nearest_10") {
+        nextPrice = Math.max(10, Math.round(nextPrice / 10) * 10);
+      } else if (params.rounding === "end_99") {
+        nextPrice = Math.max(99, Math.floor(nextPrice / 100) * 100 + 99);
+      }
+
+      if (params.saveCompareAt && nextPrice < oldPrice) {
+        p.compareAtPrice = oldPrice;
+      }
+      p.price = nextPrice;
+      updatedProducts.push(p);
+    }
+
+    this.addAudit(
+      "PRODUCT_BULK_PRICE_UPDATE",
+      "Product",
+      "CATALOG",
+      `Cambio masivo de precios (${params.mode}: ${val}) aplicado a ${updatedProducts.length} productos.`
+    );
+
+    return { updatedCount: updatedProducts.length, products: updatedProducts };
   }
 
   // Customers
