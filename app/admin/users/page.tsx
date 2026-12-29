@@ -12,6 +12,13 @@ import {
   Mail,
   User,
   ShieldAlert,
+  KeyRound,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  Copy,
+  Check,
+  Lock,
 } from "lucide-react";
 import { AdminUser } from "@/lib/types";
 
@@ -33,6 +40,20 @@ const ROLES: { id: AdminUser["role"]; label: string; desc: string }[] = [
   },
 ];
 
+function generateClientPassword(length = 12): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const symbols = "!@#$%&*";
+  const all = upper + lower + digits + symbols;
+  const pick = (str: string) => str[Math.floor(Math.random() * str.length)];
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  for (let i = chars.length; i < length; i++) {
+    chars.push(pick(all));
+  }
+  return chars.sort(() => Math.random() - 0.5).join("");
+}
+
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -42,13 +63,26 @@ export default function AdminUsersPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null);
+  const [passwordUser, setPasswordUser] = useState<AdminUser | null>(null);
+
+  // Password modal states
+  const [passwordTab, setPasswordTab] = useState<"manual" | "auto">("manual");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [sendEmailOnPassword, setSendEmailOnPassword] = useState(true);
+  const [generatedTempPassword, setGeneratedTempPassword] = useState<string | null>(null);
+  const [copiedPassword, setCopiedPassword] = useState(false);
 
   // Form states - Create
   const [createForm, setCreateForm] = useState({
     name: "",
     email: "",
     role: "operations" as AdminUser["role"],
+    password: "",
+    sendWelcomeEmail: true,
   });
+  const [showCreatePass, setShowCreatePass] = useState(false);
 
   // Form states - Edit
   const [editForm, setEditForm] = useState<{
@@ -57,7 +91,10 @@ export default function AdminUsersPage() {
     email: string;
     role: AdminUser["role"];
     isActive: boolean;
+    password: string;
+    sendEmailNotification: boolean;
   } | null>(null);
+  const [showEditPass, setShowEditPass] = useState(false);
 
   const fetchUsers = async () => {
     try {
@@ -75,7 +112,17 @@ export default function AdminUsersPage() {
 
   const showToast = (message: string, type: "success" | "error" = "success") => {
     setToast({ type, message });
-    setTimeout(() => setToast(null), 4000);
+    setTimeout(() => setToast(null), 4500);
+  };
+
+  const handleCopy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedPassword(true);
+      setTimeout(() => setCopiedPassword(false), 2000);
+    } catch {
+      showToast("No se pudo copiar al portapapeles.", "error");
+    }
   };
 
   // Crear usuario
@@ -83,6 +130,10 @@ export default function AdminUsersPage() {
     e.preventDefault();
     if (!createForm.name || !createForm.email) {
       showToast("Por favor completa el nombre y correo corporativo.", "error");
+      return;
+    }
+    if (createForm.password && createForm.password.trim().length < 6) {
+      showToast("La contraseña inicial debe tener al menos 6 caracteres.", "error");
       return;
     }
 
@@ -100,9 +151,18 @@ export default function AdminUsersPage() {
         return;
       }
 
-      showToast(`Usuario ${data.user.name} dado de alta con éxito.`);
+      const emailNote = data.emailSent
+        ? " y se enviaron sus credenciales por correo."
+        : ".";
+      showToast(`Usuario ${data.user.name} dado de alta con éxito${emailNote}`);
       setIsCreateOpen(false);
-      setCreateForm({ name: "", email: "", role: "operations" });
+      setCreateForm({
+        name: "",
+        email: "",
+        role: "operations",
+        password: "",
+        sendWelcomeEmail: true,
+      });
       fetchUsers();
     } catch (err) {
       showToast("Error de conexión al crear usuario.", "error");
@@ -119,13 +179,21 @@ export default function AdminUsersPage() {
       email: u.email,
       role: u.role,
       isActive: u.isActive,
+      password: "",
+      sendEmailNotification: true,
     });
+    setShowEditPass(false);
     setIsEditOpen(true);
   };
 
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editForm) return;
+
+    if (editForm.password && editForm.password.trim().length < 6) {
+      showToast("La nueva contraseña debe tener al menos 6 caracteres.", "error");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -141,12 +209,113 @@ export default function AdminUsersPage() {
         return;
       }
 
-      showToast(`Datos de ${data.user.name} actualizados correctamente.`);
+      const passNote = editForm.password.trim()
+        ? data.emailSent
+          ? " Contraseña actualizada y notificada por correo."
+          : " Contraseña actualizada."
+        : "";
+      showToast(`Datos de ${data.user.name} actualizados correctamente.${passNote}`);
       setIsEditOpen(false);
       setEditForm(null);
       fetchUsers();
     } catch (err) {
       showToast("Error de red al actualizar usuario.", "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Abrir modal de contraseña
+  const openPasswordModal = (u: AdminUser) => {
+    setPasswordUser(u);
+    setPasswordTab("manual");
+    setNewPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
+    setSendEmailOnPassword(true);
+    setGeneratedTempPassword(null);
+    setCopiedPassword(false);
+  };
+
+  // Guardar contraseña manual
+  const handleManualPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordUser) return;
+
+    if (newPassword.trim().length < 6) {
+      showToast("La contraseña debe tener al menos 6 caracteres.", "error");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showToast("Las contraseñas no coinciden.", "error");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: passwordUser.id,
+          action: "set_password",
+          newPassword: newPassword.trim(),
+          sendEmailNotification: sendEmailOnPassword,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        showToast(data.error || "No se pudo actualizar la contraseña.", "error");
+        return;
+      }
+
+      showToast(
+        data.emailSent
+          ? `Contraseña de ${passwordUser.name} actualizada y enviada a ${passwordUser.email}.`
+          : `Contraseña de ${passwordUser.name} actualizada correctamente.`
+      );
+      setPasswordUser(null);
+      fetchUsers();
+    } catch {
+      showToast("Error de conexión al actualizar la contraseña.", "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Reseteo rápido automático
+  const handleAutoResetPassword = async () => {
+    if (!passwordUser) return;
+
+    setLoading(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: passwordUser.id,
+          action: "reset_password",
+          generateRandom: true,
+          sendEmailNotification: sendEmailOnPassword,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        showToast(data.error || "No se pudo resetear la contraseña.", "error");
+        return;
+      }
+
+      setGeneratedTempPassword(data.temporaryPassword || null);
+      showToast(
+        data.emailSent
+          ? `Contraseña reseteada y enviada por correo a ${passwordUser.email}.`
+          : `Contraseña de ${passwordUser.name} reseteada. Cópiala antes de cerrar.`
+      );
+      fetchUsers();
+    } catch {
+      showToast("Error de conexión al resetear la contraseña.", "error");
     } finally {
       setLoading(false);
     }
@@ -247,7 +416,7 @@ export default function AdminUsersPage() {
             USUARIOS & PERMISOS
           </h1>
           <p className="text-xs text-bravio-tsunami mt-1 font-sans">
-            Alta, edición de datos corporativos, roles y revocación de permisos de acceso.
+            Alta, edición de datos corporativos, gestión/reseteo de contraseñas, roles y permisos de acceso.
           </p>
         </div>
 
@@ -329,6 +498,15 @@ export default function AdminUsersPage() {
                   <td className="p-4 text-right">
                     <div className="flex items-center justify-end gap-2">
                       <button
+                        onClick={() => openPasswordModal(u)}
+                        title="Cambiar o resetear contraseña"
+                        className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-sans font-bold uppercase tracking-wider transition-colors rounded-sm shadow-xs inline-flex items-center gap-1"
+                      >
+                        <KeyRound size={12} />
+                        <span>Contraseña</span>
+                      </button>
+
+                      <button
                         onClick={() => openEditModal(u)}
                         title="Editar usuario"
                         className="p-1.5 bg-white hover:bg-slate-100 border border-[#B1C7D4]/60 text-bravio-volcanic transition-colors rounded-sm shadow-xs"
@@ -375,6 +553,213 @@ export default function AdminUsersPage() {
           ))}
         </div>
       </div>
+
+      {/* MODAL: CAMBIAR / RESETEAR CONTRASEÑA */}
+      {passwordUser && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-[#B1C7D4] w-full max-w-lg rounded-sm shadow-2xl p-6 sm:p-8 space-y-5">
+            <div className="flex justify-between items-center border-b border-[#B1C7D4]/40 pb-4">
+              <div className="flex items-center gap-2">
+                <KeyRound size={20} className="text-[#5E1C23]" />
+                <div>
+                  <h3 className="font-display text-lg text-bravio-volcanic uppercase">
+                    Gestionar Contraseña
+                  </h3>
+                  <p className="text-[11px] font-sans text-bravio-tsunami">
+                    {passwordUser.name} · <span className="font-mono">{passwordUser.email}</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setPasswordUser(null)}
+                className="text-bravio-tsunami hover:text-bravio-volcanic p-1"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Tabs */}
+            <div className="grid grid-cols-2 gap-2 p-1 bg-[#F4F7F9] border border-[#B1C7D4]/60 rounded-sm font-sans text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setPasswordTab("manual");
+                  setGeneratedTempPassword(null);
+                }}
+                className={`py-2 px-3 font-bold uppercase tracking-wider text-[10px] rounded-sm transition-colors ${
+                  passwordTab === "manual"
+                    ? "bg-[#5E1C23] text-white shadow-xs"
+                    : "text-bravio-volcanic hover:bg-white"
+                }`}
+              >
+                Asignar Contraseña
+              </button>
+              <button
+                type="button"
+                onClick={() => setPasswordTab("auto")}
+                className={`py-2 px-3 font-bold uppercase tracking-wider text-[10px] rounded-sm transition-colors ${
+                  passwordTab === "auto"
+                    ? "bg-[#5E1C23] text-white shadow-xs"
+                    : "text-bravio-volcanic hover:bg-white"
+                }`}
+              >
+                Resetear Automático
+              </button>
+            </div>
+
+            {passwordTab === "manual" ? (
+              <form onSubmit={handleManualPasswordSubmit} className="space-y-4 font-sans text-xs">
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-bravio-volcanic">
+                      Nueva Contraseña
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pwd = generateClientPassword(12);
+                        setNewPassword(pwd);
+                        setConfirmPassword(pwd);
+                        setShowPassword(true);
+                      }}
+                      className="text-[10px] font-bold uppercase tracking-wider text-[#5E1C23] hover:underline inline-flex items-center gap-1"
+                    >
+                      <RefreshCw size={11} />
+                      <span>Generar segura</span>
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-bravio-tsunami" />
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      required
+                      minLength={6}
+                      placeholder="Mínimo 6 caracteres"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full bg-[#F4F7F9] border border-[#B1C7D4] pl-9 pr-10 py-2.5 text-xs font-mono text-bravio-volcanic focus:outline-none focus:border-[#5E1C23]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-bravio-tsunami hover:text-bravio-volcanic"
+                    >
+                      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-bravio-volcanic mb-1.5">
+                    Confirmar Contraseña
+                  </label>
+                  <div className="relative">
+                    <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-bravio-tsunami" />
+                    <input
+                      type={showPassword ? "text" : "password"}
+                      required
+                      minLength={6}
+                      placeholder="Repite la nueva contraseña"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      className="w-full bg-[#F4F7F9] border border-[#B1C7D4] pl-9 pr-3 py-2.5 text-xs font-mono text-bravio-volcanic focus:outline-none focus:border-[#5E1C23]"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={sendEmailOnPassword}
+                    onChange={(e) => setSendEmailOnPassword(e.target.checked)}
+                    className="accent-[#5E1C23] w-4 h-4"
+                  />
+                  <span className="text-[11px] text-bravio-volcanic">
+                    Enviar notificación con la nueva contraseña a <strong>{passwordUser.email}</strong>
+                  </span>
+                </label>
+
+                <div className="pt-4 flex justify-end gap-3 border-t border-[#B1C7D4]/40">
+                  <button
+                    type="button"
+                    onClick={() => setPasswordUser(null)}
+                    className="px-4 py-2.5 bg-white border border-[#B1C7D4] hover:bg-[#F8FAFB] text-bravio-volcanic font-bold uppercase tracking-wider text-[11px] rounded-sm"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="px-5 py-2.5 bg-[#5E1C23] hover:bg-[#47151a] disabled:opacity-50 text-white font-bold uppercase tracking-wider text-[11px] rounded-sm shadow-sm flex items-center gap-2"
+                  >
+                    <KeyRound size={14} />
+                    <span>{loading ? "Guardando..." : "Guardar Contraseña"}</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-4 font-sans text-xs">
+                <p className="text-bravio-volcanic leading-relaxed">
+                  Al presionar el botón, el sistema generará una contraseña segura aleatoria de 12 caracteres,
+                  invalidará la anterior inmediatamente y te permitirá copiarla o enviarla por correo.
+                </p>
+
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={sendEmailOnPassword}
+                    onChange={(e) => setSendEmailOnPassword(e.target.checked)}
+                    className="accent-[#5E1C23] w-4 h-4"
+                  />
+                  <span className="text-[11px] text-bravio-volcanic">
+                    Enviar contraseña temporal automáticamente a <strong>{passwordUser.email}</strong>
+                  </span>
+                </label>
+
+                {generatedTempPassword && (
+                  <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-sm space-y-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                      Nueva Contraseña Generada:
+                    </p>
+                    <div className="flex items-center justify-between gap-2 bg-white border border-emerald-200 px-3 py-2">
+                      <code className="font-mono text-sm font-bold text-[#5E1C23] select-all">
+                        {generatedTempPassword}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(generatedTempPassword)}
+                        className="px-2.5 py-1 bg-[#5E1C23] hover:bg-[#47151a] text-white text-[10px] font-bold uppercase rounded-sm inline-flex items-center gap-1"
+                      >
+                        {copiedPassword ? <Check size={12} /> : <Copy size={12} />}
+                        <span>{copiedPassword ? "Copiada" : "Copiar"}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-4 flex justify-end gap-3 border-t border-[#B1C7D4]/40">
+                  <button
+                    type="button"
+                    onClick={() => setPasswordUser(null)}
+                    className="px-4 py-2.5 bg-white border border-[#B1C7D4] hover:bg-[#F8FAFB] text-bravio-volcanic font-bold uppercase tracking-wider text-[11px] rounded-sm"
+                  >
+                    Cerrar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleAutoResetPassword}
+                    className="px-5 py-2.5 bg-[#5E1C23] hover:bg-[#47151a] disabled:opacity-50 text-white font-bold uppercase tracking-wider text-[11px] rounded-sm shadow-sm flex items-center gap-2"
+                  >
+                    <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+                    <span>{loading ? "Reseteando..." : "Generar y Resetear"}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* MODAL: ALTA DE USUARIO */}
       {isCreateOpen && (
@@ -434,6 +819,42 @@ export default function AdminUsersPage() {
               </div>
 
               <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-bravio-volcanic">
+                    Contraseña Inicial
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreateForm({ ...createForm, password: generateClientPassword(12) });
+                      setShowCreatePass(true);
+                    }}
+                    className="text-[10px] font-bold uppercase tracking-wider text-[#5E1C23] hover:underline inline-flex items-center gap-1"
+                  >
+                    <RefreshCw size={11} />
+                    <span>Generar segura</span>
+                  </button>
+                </div>
+                <div className="relative">
+                  <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-bravio-tsunami" />
+                  <input
+                    type={showCreatePass ? "text" : "password"}
+                    placeholder="Déjalo vacío para generar una automáticamente"
+                    value={createForm.password}
+                    onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] pl-9 pr-10 py-2.5 text-xs font-mono text-bravio-volcanic focus:outline-none focus:border-[#5E1C23]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCreatePass(!showCreatePass)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-bravio-tsunami hover:text-bravio-volcanic"
+                  >
+                    {showCreatePass ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-bravio-volcanic mb-1.5">
                   Rol y Permisos
                 </label>
@@ -449,6 +870,18 @@ export default function AdminUsersPage() {
                   ))}
                 </select>
               </div>
+
+              <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={createForm.sendWelcomeEmail}
+                  onChange={(e) => setCreateForm({ ...createForm, sendWelcomeEmail: e.target.checked })}
+                  className="accent-[#5E1C23] w-4 h-4"
+                />
+                <span className="text-[11px] text-bravio-volcanic">
+                  Enviar correo de bienvenida con sus credenciales de acceso
+                </span>
+              </label>
 
               <div className="pt-4 flex justify-end gap-3 border-t border-[#B1C7D4]/40">
                 <button
@@ -555,6 +988,58 @@ export default function AdminUsersPage() {
                     <option value="suspended">Suspendido</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Optional password update inside Edit modal */}
+              <div className="pt-2 border-t border-[#B1C7D4]/40 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-bravio-volcanic">
+                    Cambiar Contraseña (Opcional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditForm({ ...editForm, password: generateClientPassword(12) });
+                      setShowEditPass(true);
+                    }}
+                    className="text-[10px] font-bold uppercase tracking-wider text-[#5E1C23] hover:underline inline-flex items-center gap-1"
+                  >
+                    <RefreshCw size={11} />
+                    <span>Generar nueva</span>
+                  </button>
+                </div>
+                <div className="relative">
+                  <Lock size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-bravio-tsunami" />
+                  <input
+                    type={showEditPass ? "text" : "password"}
+                    placeholder="Déjalo vacío para conservar la contraseña actual"
+                    value={editForm.password}
+                    onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] pl-9 pr-10 py-2.5 text-xs font-mono text-bravio-volcanic focus:outline-none focus:border-[#5E1C23]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowEditPass(!showEditPass)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-bravio-tsunami hover:text-bravio-volcanic"
+                  >
+                    {showEditPass ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+                {editForm.password.trim().length > 0 && (
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={editForm.sendEmailNotification}
+                      onChange={(e) =>
+                        setEditForm({ ...editForm, sendEmailNotification: e.target.checked })
+                      }
+                      className="accent-[#5E1C23] w-4 h-4"
+                    />
+                    <span className="text-[11px] text-bravio-volcanic">
+                      Notificar nueva contraseña por correo al usuario
+                    </span>
+                  </label>
+                )}
               </div>
 
               <div className="pt-4 flex justify-end gap-3 border-t border-[#B1C7D4]/40">

@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { 
   MediaItem, 
   AudioTrack, 
@@ -439,6 +440,25 @@ class MockDatabase {
       createdAt: "2026-02-15T00:00:00Z",
     },
   ];
+  private userPasswords: Map<string, string> = new Map([
+    ["usr-1", this.hashPassword("Vis2026$$")],
+  ]);
+
+  private hashPassword(password: string): string {
+    const salt = crypto.randomBytes(16).toString("hex");
+    const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+    return `${salt}:${derived}`;
+  }
+
+  private checkPasswordHash(password: string, storedHash: string): boolean {
+    const parts = storedHash.split(":");
+    if (parts.length !== 2) return false;
+    const [salt, keyHex] = parts;
+    const keyBuf = Buffer.from(keyHex, "hex");
+    const derivedBuf = crypto.scryptSync(password, salt, 64);
+    if (keyBuf.length !== derivedBuf.length) return false;
+    return crypto.timingSafeEqual(keyBuf, derivedBuf);
+  }
   private newsletterSubscribers: NewsletterSubscriber[] = [
     {
       id: "sub-1",
@@ -775,28 +795,83 @@ class MockDatabase {
     return [...this.adminUsers];
   }
 
-  createAdminUser(data: { name: string; email: string; role: AdminUser["role"]; isActive?: boolean }): AdminUser {
+  getAdminUserById(id: string): AdminUser | null {
+    return this.adminUsers.find(u => u.id === id) || null;
+  }
+
+  verifyUserPassword(userId: string, plainPassword: string): boolean {
+    const storedHash = this.userPasswords.get(userId);
+    if (storedHash) {
+      return this.checkPasswordHash(plainPassword, storedHash);
+    }
+    return false;
+  }
+
+  hasCustomPassword(userId: string): boolean {
+    return this.userPasswords.has(userId);
+  }
+
+  setUserPassword(id: string, newPassword: string, isReset = false): AdminUser | null {
+    const user = this.adminUsers.find(u => u.id === id);
+    if (!user) return null;
+
+    const cleanPassword = newPassword.trim();
+    if (cleanPassword.length < 6) {
+      throw new Error("La contraseña debe tener al menos 6 caracteres.");
+    }
+
+    this.userPasswords.set(user.id, this.hashPassword(cleanPassword));
+    user.passwordUpdatedAt = new Date().toISOString();
+
+    this.addAudit(
+      isReset ? "USER_PASSWORD_RESET" : "USER_PASSWORD_CHANGE",
+      "AdminUser",
+      user.email,
+      isReset
+        ? `Contraseña reseteada para ${user.name} (${user.email})`
+        : `Contraseña actualizada para ${user.name} (${user.email})`
+    );
+    return user;
+  }
+
+  updateUserLastLogin(id: string): void {
+    const user = this.adminUsers.find(u => u.id === id);
+    if (user) {
+      user.lastLogin = new Date().toISOString();
+    }
+  }
+
+  createAdminUser(data: { name: string; email: string; role: AdminUser["role"]; isActive?: boolean; password?: string }): AdminUser {
     const existing = this.adminUsers.find(u => u.email.toLowerCase() === data.email.toLowerCase().trim());
     if (existing) {
       throw new Error(`El correo ${data.email} ya está registrado.`);
     }
 
+    const now = new Date().toISOString();
     const newUser: AdminUser = {
       id: `usr-${Date.now()}`,
       name: data.name.trim(),
       email: data.email.toLowerCase().trim(),
       role: data.role,
       isActive: data.isActive ?? true,
-      lastLogin: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
+      lastLogin: now,
+      createdAt: now,
+      passwordUpdatedAt: data.password ? now : undefined,
     };
+
+    if (data.password && data.password.trim().length > 0) {
+      if (data.password.trim().length < 6) {
+        throw new Error("La contraseña inicial debe tener al menos 6 caracteres.");
+      }
+      this.userPasswords.set(newUser.id, this.hashPassword(data.password.trim()));
+    }
 
     this.adminUsers.push(newUser);
     this.addAudit("USER_CREATE", "AdminUser", newUser.email, `Usuario ${newUser.name} creado con rol ${newUser.role}`);
     return newUser;
   }
 
-  updateAdminUser(id: string, updates: { name?: string; email?: string; role?: AdminUser["role"]; isActive?: boolean }): AdminUser | null {
+  updateAdminUser(id: string, updates: { name?: string; email?: string; role?: AdminUser["role"]; isActive?: boolean; password?: string }): AdminUser | null {
     const user = this.adminUsers.find(u => u.id === id);
     if (!user) return null;
 
@@ -812,6 +887,15 @@ class MockDatabase {
     if (updates.role !== undefined) user.role = updates.role;
     if (updates.isActive !== undefined) user.isActive = updates.isActive;
 
+    if (updates.password && updates.password.trim().length > 0) {
+      if (updates.password.trim().length < 6) {
+        throw new Error("La contraseña debe tener al menos 6 caracteres.");
+      }
+      this.userPasswords.set(user.id, this.hashPassword(updates.password.trim()));
+      user.passwordUpdatedAt = new Date().toISOString();
+      this.addAudit("USER_PASSWORD_CHANGE", "AdminUser", user.email, `Contraseña actualizada para ${user.name}`);
+    }
+
     this.addAudit("USER_UPDATE", "AdminUser", user.email, `Usuario ${user.name} actualizado (Rol: ${user.role}, Estado: ${user.isActive ? 'Activo' : 'Suspendido'})`);
     return user;
   }
@@ -826,6 +910,7 @@ class MockDatabase {
     }
 
     this.adminUsers.splice(userIndex, 1);
+    this.userPasswords.delete(user.id);
     this.addAudit("USER_DELETE", "AdminUser", user.email, `Usuario ${user.name} (${user.email}) eliminado del sistema`);
     return true;
   }

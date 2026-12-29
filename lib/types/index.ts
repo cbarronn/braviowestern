@@ -261,6 +261,7 @@ export interface AdminUser {
   isActive: boolean;
   lastLogin: string;
   createdAt: string;
+  passwordUpdatedAt?: string;
 }
 
 export interface InventoryRecord {

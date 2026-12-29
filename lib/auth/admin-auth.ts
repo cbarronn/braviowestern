@@ -35,31 +35,37 @@ export async function verifyAdminCredentials(
   const cleanInput = userOrEmail.trim().toLowerCase();
   const cleanPass = pass.trim();
 
-  // Primary Superadmin account as strictly requested
-  // Usuario: cbarron | Correo: cbarron@ti-boot.com | Pass: Vis2026$$
-  const isSuperadminUser = cleanInput === "cbarron" || cleanInput === "cbarron@ti-boot.com";
-  const isSuperadminPass = cleanPass === "Vis2026$$";
+  const users = db.getAdminUsers();
 
-  if (isSuperadminUser && isSuperadminPass) {
-    return {
-      id: "usr-1",
-      name: "Carlos Barrón",
-      email: "cbarron@ti-boot.com",
-      role: "superadmin",
-      isActive: true,
-      lastLogin: new Date().toISOString(),
-      createdAt: "2026-01-01T00:00:00Z",
-    };
+  // Find user by email, name, or primary alias ("cbarron" -> usr-1)
+  const found = users.find((u) => {
+    if (!u.isActive) return false;
+    if (u.email.toLowerCase() === cleanInput) return true;
+    if (u.name.toLowerCase() === cleanInput) return true;
+    if (cleanInput === "cbarron" && (u.id === "usr-1" || u.email.toLowerCase() === "cbarron@ti-boot.com")) {
+      return true;
+    }
+    return false;
+  });
+
+  if (!found) {
+    return null;
   }
 
-  // Check against other database users with custom environment password if set
+  // 1. Verify user's stored password hash (supports custom & reset passwords, including primary admin)
+  if (db.hasCustomPassword(found.id)) {
+    if (db.verifyUserPassword(found.id, cleanPass)) {
+      db.updateUserLastLogin(found.id);
+      return found;
+    }
+    return null;
+  }
+
+  // 2. Fallback to environment ADMIN_PASSWORD for users without an individual password set yet
   const envPassword = process.env.ADMIN_PASSWORD;
   if (envPassword && cleanPass === envPassword) {
-    const users = db.getAdminUsers();
-    const found = users.find(
-      (u) => (u.email.toLowerCase() === cleanInput || u.name.toLowerCase() === cleanInput) && u.isActive
-    );
-    if (found) return found;
+    db.updateUserLastLogin(found.id);
+    return found;
   }
 
   return null;
