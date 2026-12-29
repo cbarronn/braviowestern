@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { Product } from "@/lib/types";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
+import MediaExplorerModal from "@/components/admin/MediaExplorerModal";
 
 interface ImportPreviewRow {
   row: number;
@@ -130,6 +131,19 @@ export default function AdminProductsPage() {
   // Stock by Size Modal (Linked to Inventory)
   const [stockModalProduct, setStockModalProduct] = useState<Product | null>(null);
   const [stockSizesMap, setStockSizesMap] = useState<Record<string, number>>({});
+
+  // Media Explorer Modal
+  const [explorerState, setExplorerState] = useState<{
+    isOpen: boolean;
+    mode: "single" | "multiple" | "browse";
+    target: "browse" | "create_main" | "create_extra" | "edit_main" | "edit_extra";
+    title: string;
+  }>({
+    isOpen: false,
+    mode: "browse",
+    target: "browse",
+    title: "Explorador de Imágenes del Catálogo",
+  });
 
   const fetchProducts = async () => {
     try {
@@ -617,6 +631,22 @@ export default function AdminProductsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() =>
+              setExplorerState({
+                isOpen: true,
+                mode: "browse",
+                target: "browse",
+                title: "Explorador de Imágenes del Servidor",
+              })
+            }
+            className="flex items-center gap-2 px-3.5 py-2.5 bg-white border border-[#B1C7D4] hover:bg-[#F4F7F9] text-xs font-bold uppercase tracking-wider text-[#605246] transition-colors shadow-xs"
+            title="Explorar carpetas donde se guardan las fotos del catálogo"
+          >
+            <FolderOpen size={14} className="text-[#5E1C23]" />
+            <span>Explorador Fotos</span>
+          </button>
+
           <button
             onClick={() => {
               setBulkPriceForm((prev) => ({
@@ -1391,9 +1421,26 @@ export default function AdminProductsPage() {
                       disabled={isUploadingImage}
                       onClick={() => createMainImgRef.current?.click()}
                       className="px-3 py-2 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5 flex-shrink-0"
+                      title="Subir imagen desde tu computadora"
                     >
-                      <FolderOpen size={13} />
-                      <span>{isUploadingImage ? "Subiendo..." : "Examinar"}</span>
+                      <Upload size={13} />
+                      <span>{isUploadingImage ? "Subiendo..." : "Mi Equipo"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExplorerState({
+                          isOpen: true,
+                          mode: "single",
+                          target: "create_main",
+                          title: "Elegir Imagen Principal desde el Explorador",
+                        })
+                      }
+                      className="px-3 py-2 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5 flex-shrink-0"
+                      title="Explorar carpetas almacenadas en el servidor"
+                    >
+                      <FolderOpen size={13} className="text-[#5E1C23]" />
+                      <span>Explorador</span>
                     </button>
                   </div>
                   {createForm.featuredImage && (
@@ -1432,15 +1479,32 @@ export default function AdminProductsPage() {
                       e.target.value = "";
                     }}
                   />
-                  <button
-                    type="button"
-                    disabled={isUploadingImage}
-                    onClick={() => createExtraImgsRef.current?.click()}
-                    className="px-3 py-1 bg-white hover:bg-[#5E1C23] hover:text-white border border-[#5E1C23] text-[#5E1C23] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5 transition-colors"
-                  >
-                    <ImagePlus size={12} />
-                    <span>Examinar Fotos 360°</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isUploadingImage}
+                      onClick={() => createExtraImgsRef.current?.click()}
+                      className="px-3 py-1 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <ImagePlus size={12} />
+                      <span>Subir de Mi Equipo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExplorerState({
+                          isOpen: true,
+                          mode: "multiple",
+                          target: "create_extra",
+                          title: "Seleccionar Fotos 360° desde el Explorador",
+                        })
+                      }
+                      className="px-3 py-1 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <FolderOpen size={12} className="text-[#5E1C23]" />
+                      <span>Explorador</span>
+                    </button>
+                  </div>
                 </div>
 
                 {createForm.extraImages.length > 0 ? (
@@ -1623,9 +1687,26 @@ export default function AdminProductsPage() {
                     disabled={isUploadingImage}
                     onClick={() => editMainImgRef.current?.click()}
                     className="px-3 py-2 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
+                    title="Subir imagen desde tu computadora"
                   >
-                    <FolderOpen size={13} />
-                    <span>{isUploadingImage ? "Subiendo..." : "Examinar"}</span>
+                    <Upload size={13} />
+                    <span>{isUploadingImage ? "Subiendo..." : "Mi Equipo"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExplorerState({
+                        isOpen: true,
+                        mode: "single",
+                        target: "edit_main",
+                        title: "Elegir Imagen Principal desde el Explorador",
+                      })
+                    }
+                    className="px-3 py-2 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
+                    title="Explorar carpetas almacenadas en el servidor"
+                  >
+                    <FolderOpen size={13} className="text-[#5E1C23]" />
+                    <span>Explorador</span>
                   </button>
                 </div>
               </div>
@@ -1653,15 +1734,32 @@ export default function AdminProductsPage() {
                       e.target.value = "";
                     }}
                   />
-                  <button
-                    type="button"
-                    disabled={isUploadingImage}
-                    onClick={() => editExtraImgsRef.current?.click()}
-                    className="px-3 py-1 bg-white hover:bg-[#5E1C23] hover:text-white border border-[#5E1C23] text-[#5E1C23] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
-                  >
-                    <ImagePlus size={12} />
-                    <span>Agregar Fotos 360°</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isUploadingImage}
+                      onClick={() => editExtraImgsRef.current?.click()}
+                      className="px-3 py-1 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
+                    >
+                      <ImagePlus size={12} />
+                      <span>Subir de Mi Equipo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExplorerState({
+                          isOpen: true,
+                          mode: "multiple",
+                          target: "edit_extra",
+                          title: "Agregar Fotos 360° desde el Explorador",
+                        })
+                      }
+                      className="px-3 py-1 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
+                    >
+                      <FolderOpen size={12} className="text-[#5E1C23]" />
+                      <span>Explorador</span>
+                    </button>
+                  </div>
                 </div>
                 {editForm.extraImages.length > 0 && (
                   <div className="flex flex-wrap gap-2 p-2.5 bg-[#F4F7F9] border border-[#B1C7D4]/60">
@@ -1961,6 +2059,33 @@ export default function AdminProductsPage() {
           </div>
         </div>
       )}
+      {/* MODAL: EXPLORADOR DE IMÁGENES DEL SERVIDOR */}
+      <MediaExplorerModal
+        isOpen={explorerState.isOpen}
+        mode={explorerState.mode}
+        title={explorerState.title}
+        initialPath="products/catalogo"
+        onClose={() => setExplorerState((prev) => ({ ...prev, isOpen: false }))}
+        onSelect={(urls) => {
+          if (urls.length === 0) return;
+          if (explorerState.target === "create_main") {
+            setCreateForm((prev) => ({ ...prev, featuredImage: urls[0] }));
+          } else if (explorerState.target === "create_extra") {
+            setCreateForm((prev) => ({
+              ...prev,
+              extraImages: Array.from(new Set([...prev.extraImages, ...urls])),
+            }));
+          } else if (explorerState.target === "edit_main") {
+            setEditForm((prev) => ({ ...prev, featuredImage: urls[0] }));
+          } else if (explorerState.target === "edit_extra") {
+            setEditForm((prev) => ({
+              ...prev,
+              extraImages: Array.from(new Set([...prev.extraImages, ...urls])),
+            }));
+          }
+          showToast(`${urls.length} imagen(es) seleccionada(s) del explorador.`);
+        }}
+      />
     </div>
   );
 }
