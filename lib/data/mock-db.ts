@@ -703,13 +703,134 @@ class MockDatabase {
   }
 
   createProduct(data: Omit<Product, "id">): Product {
+    const existing = this.products.find(p => p.sku.toLowerCase() === data.sku.toLowerCase().trim());
+    if (existing) {
+      throw new Error(`El SKU ${data.sku} ya existe en el catálogo.`);
+    }
     const newProduct: Product = {
       ...data,
-      id: `prod-${Date.now()}`,
+      id: `prod-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     };
     this.products.unshift(newProduct);
     this.addAudit("PRODUCT_CREATE", "Product", newProduct.sku, `Nuevo producto creado: ${newProduct.name}`);
     return newProduct;
+  }
+
+  deleteProduct(id: string): boolean {
+    const idx = this.products.findIndex(p => p.id === id || p.sku === id);
+    if (idx === -1) return false;
+    const removed = this.products[idx];
+    this.products.splice(idx, 1);
+    this.addAudit("PRODUCT_DELETE", "Product", removed.sku, `Producto eliminado del catálogo: ${removed.name}`);
+    return true;
+  }
+
+  upsertProductsBulk(items: Partial<Product>[]): {
+    created: number;
+    updated: number;
+    errors: string[];
+  } {
+    let created = 0;
+    let updated = 0;
+    const errors: string[] = [];
+
+    items.forEach((item, index) => {
+      const rowNum = index + 2;
+      const sku = item.sku?.trim();
+      if (!sku) {
+        errors.push(`Fila ${rowNum}: falta el SKU.`);
+        return;
+      }
+
+      const existingIdx = this.products.findIndex(
+        p => p.sku.toLowerCase() === sku.toLowerCase()
+      );
+
+      if (existingIdx !== -1) {
+        const current = this.products[existingIdx];
+        this.products[existingIdx] = {
+          ...current,
+          ...item,
+          id: current.id,
+          sku: current.sku,
+          images: item.images && item.images.length > 0 ? item.images : current.images,
+          featuredImage: item.featuredImage || current.featuredImage,
+          variants: item.variants && item.variants.length > 0 ? item.variants : current.variants,
+          details: {
+            ...current.details,
+            ...(item.details || {}),
+          },
+        };
+        updated += 1;
+      } else {
+        if (!item.name || item.price === undefined || Number.isNaN(item.price)) {
+          errors.push(`Fila ${rowNum} (${sku}): Nombre y Precio válidos son requeridos para crear un producto nuevo.`);
+          return;
+        }
+        const slug =
+          item.slug ||
+          `${item.name}-${sku}`
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/(^-|-$)/g, "");
+
+        const defaultSizes = ["25 MX", "25.5 MX", "26 MX", "26.5 MX", "27 MX", "27.5 MX", "28 MX", "28.5 MX", "29 MX", "30 MX"];
+        const featuredImg = item.featuredImage || "/campaigns/hero-boots.jpg";
+        const newProd: Product = {
+          id: `prod-${Date.now()}-${index}`,
+          sku,
+          skuBase: item.skuBase || sku,
+          slug,
+          name: item.name.trim(),
+          subtitle: item.subtitle || `Construcción ${item.construction || "Goodyear Welt Tradicional"} en ${item.leatherType || "piel genuina"}`,
+          price: Number(item.price),
+          compareAtPrice: item.compareAtPrice ? Number(item.compareAtPrice) : undefined,
+          description: item.description || "Bota artesanal hecha a mano en León, Guanajuato.",
+          leatherType: item.leatherType || "Piel de res genuina",
+          color: item.color || "Natural",
+          construction: item.construction || "Goodyear Welt Tradicional",
+          category: item.gender || "hombre",
+          gender: (item.gender as Product["gender"]) || "hombre",
+          collectionId: item.collectionId || "sinaloa",
+          images: item.images && item.images.length > 0 ? item.images : [featuredImg],
+          featuredImage: featuredImg,
+          variants:
+            item.variants && item.variants.length > 0
+              ? item.variants
+              : defaultSizes.map((sz) => ({
+                  size: sz,
+                  sku: `${sku}-${sz.replace(/[^0-9.]/g, "").replace(".", "")}`,
+                  stock: 5,
+                })),
+          tags: item.tags || [item.gender || "hombre", item.collectionId || "sinaloa"],
+          isFeatured: item.isFeatured ?? false,
+          available: (item.status || "active") === "active",
+          status: (item.status as Product["status"]) || "active",
+          details: {
+            horma: item.details?.horma || "Rodeo / Punta Cuadrada",
+            suela: item.details?.suela || "Vaqueta de cuero genuino",
+            tubo: item.details?.tubo || "12 pulgadas",
+            tacon: item.details?.tacon || "Cubano 4 cm",
+            forro: item.details?.forro || "Flor de cerdo",
+            construccion: item.construction || "Goodyear Welt 360°",
+            origen: item.details?.origen || "León, Guanajuato, México",
+          },
+        };
+        this.products.unshift(newProd);
+        created += 1;
+      }
+    });
+
+    this.addAudit(
+      "PRODUCT_BULK_IMPORT",
+      "Product",
+      "CATALOG",
+      `Importación masiva: ${created} creados, ${updated} actualizados, ${errors.length} errores.`
+    );
+
+    return { created, updated, errors };
   }
 
   // Inventory Management
