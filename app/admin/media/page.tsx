@@ -410,9 +410,15 @@ export default function AdminMediaPage() {
                     <h3 className="font-display text-sm text-bravio-volcanic uppercase font-bold">
                       {selectedItem.name}
                     </h3>
-                    <p className="text-[11px] text-bravio-tsunami mt-1 font-mono break-all">
-                      {selectedItem.url}
-                    </p>
+                    {selectedItem.url.startsWith("data:") ? (
+                      <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2 py-1 rounded-sm mt-1.5 font-sans">
+                        Imagen cargada desde tu equipo (formato embebido · conecta <strong>Vercel Blob</strong> para URL corta permanente).
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-bravio-tsunami mt-1 font-mono break-all">
+                        {selectedItem.url}
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-2 py-3 border-y border-[#B1C7D4]/40">
@@ -618,7 +624,9 @@ export default function AdminMediaPage() {
                           : ""}
                       </span>
                       <span className="text-[10px] font-mono text-bravio-tsunami block truncate">
-                        {newFileUrl}
+                        {newFileUrl.startsWith("data:")
+                          ? "Imagen lista desde tu equipo (formato embebido)"
+                          : newFileUrl}
                       </span>
                     </div>
                   </div>
@@ -675,14 +683,27 @@ export default function AdminMediaPage() {
 
               <div>
                 <label className="block text-bravio-tsunami font-bold mb-1">Ruta o URL del Archivo *</label>
-                <input
-                  required
-                  type="text"
-                  value={newFileUrl}
-                  onChange={(e) => setNewFileUrl(e.target.value)}
-                  placeholder="Se llena automático al subir de tu equipo o pegar URL"
-                  className="w-full bg-white border border-[#B1C7D4]/60 rounded-sm px-3 py-2 text-bravio-volcanic font-mono focus:outline-none focus:border-bravio-granate"
-                />
+                {newFileUrl.startsWith("data:") ? (
+                  <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-sm px-3 py-2 text-[11px] text-emerald-800">
+                    <span className="font-bold">✓ Archivo cargado desde tu equipo (listo para guardar)</span>
+                    <button
+                      type="button"
+                      onClick={() => setNewFileUrl("")}
+                      className="text-[10px] underline text-emerald-900 hover:text-red-700"
+                    >
+                      Cambiar
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    required
+                    type="text"
+                    value={newFileUrl}
+                    onChange={(e) => setNewFileUrl(e.target.value)}
+                    placeholder="Se llena automático al subir de tu equipo o pegar URL"
+                    className="w-full bg-white border border-[#B1C7D4]/60 rounded-sm px-3 py-2 text-bravio-volcanic font-mono focus:outline-none focus:border-bravio-granate"
+                  />
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
