@@ -523,6 +523,99 @@ class MockDatabase {
     visitorId?: string;
     timestamp: string;
   }[] = [];
+  private adminPresence: {
+    email: string;
+    name: string;
+    role: string;
+    currentPath: string;
+    ip: string;
+    browser: string;
+    os: string;
+    city: string;
+    country: string;
+    connectedSince: string;
+    lastSeen: string;
+    isOffline?: boolean;
+  }[] = [];
+
+  heartbeatAdminPresence(data: {
+    email: string;
+    name: string;
+    role: string;
+    currentPath: string;
+    ip?: string;
+    browser?: string;
+    os?: string;
+    city?: string;
+    country?: string;
+  }): void {
+    const now = new Date().toISOString();
+    const key = data.email.trim().toLowerCase();
+    const existing = this.adminPresence.find((p) => p.email.toLowerCase() === key);
+    if (existing) {
+      const wasOffline =
+        existing.isOffline ||
+        Date.now() - new Date(existing.lastSeen).getTime() > 90_000;
+      existing.name = data.name;
+      existing.role = data.role;
+      existing.currentPath = data.currentPath;
+      if (data.ip) existing.ip = data.ip;
+      if (data.browser) existing.browser = data.browser;
+      if (data.os) existing.os = data.os;
+      if (data.city) existing.city = data.city;
+      if (data.country) existing.country = data.country;
+      if (wasOffline) existing.connectedSince = now;
+      existing.lastSeen = now;
+      existing.isOffline = false;
+    } else {
+      this.adminPresence.unshift({
+        email: key,
+        name: data.name,
+        role: data.role,
+        currentPath: data.currentPath,
+        ip: data.ip || "Desconocida",
+        browser: data.browser || "Navegador",
+        os: data.os || "Desconocido",
+        city: data.city || "Local",
+        country: data.country || "MX",
+        connectedSince: now,
+        lastSeen: now,
+        isOffline: false,
+      });
+    }
+    if (this.adminPresence.length > 50) {
+      this.adminPresence.length = 50;
+    }
+    this.schedulePersist();
+  }
+
+  markAdminOffline(email: string): void {
+    const key = email.trim().toLowerCase();
+    const existing = this.adminPresence.find((p) => p.email.toLowerCase() === key);
+    if (existing) {
+      existing.isOffline = true;
+      existing.lastSeen = new Date().toISOString();
+      this.schedulePersist();
+    }
+  }
+
+  getAdminPresence(onlineWindowMs = 90_000) {
+    const now = Date.now();
+    return this.adminPresence
+      .map((p) => {
+        const elapsedMs = Math.max(0, now - new Date(p.lastSeen).getTime());
+        const isOnline = !p.isOffline && elapsedMs <= onlineWindowMs;
+        return {
+          ...p,
+          isOnline,
+          secondsAgo: Math.round(elapsedMs / 1000),
+        };
+      })
+      .sort((a, b) => {
+        if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+        return new Date(b.lastSeen).getTime() - new Date(a.lastSeen).getTime();
+      });
+  }
 
   recordProductInteraction(data: {
     action: "add_to_cart" | "size_select" | "buy_now";
@@ -2338,6 +2431,7 @@ class MockDatabase {
     if (typeof snap.kardexSeq === "number" && snap.kardexSeq > 0) this.kardexSeq = snap.kardexSeq;
     if (Array.isArray(snap.pageVisits)) this.pageVisits = snap.pageVisits;
     if (Array.isArray(snap.productInteractions)) this.productInteractions = snap.productInteractions;
+    if (Array.isArray(snap.adminPresence)) this.adminPresence = snap.adminPresence;
     if (Array.isArray(snap.auditLogs)) this.auditLogs = snap.auditLogs;
     if (snap.paymentSettings) this.paymentSettings = snap.paymentSettings;
     if (snap.siteTexts) this.siteTexts = { ...DEFAULT_SITE_TEXTS, ...snap.siteTexts };
@@ -2393,6 +2487,7 @@ class MockDatabase {
       kardexSeq: this.kardexSeq,
       pageVisits: this.pageVisits,
       productInteractions: this.productInteractions,
+      adminPresence: this.adminPresence,
       auditLogs: this.auditLogs,
       paymentSettings: this.paymentSettings,
       siteTexts: this.siteTexts,

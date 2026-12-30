@@ -19,8 +19,29 @@ import {
   Copy,
   Check,
   Lock,
+  Radio,
+  MapPin,
+  Monitor,
+  Clock,
 } from "lucide-react";
 import { AdminUser } from "@/lib/types";
+
+interface AdminPresenceInfo {
+  email: string;
+  name: string;
+  role: string;
+  currentPath: string;
+  sectionLabel: string;
+  ip: string;
+  browser: string;
+  os: string;
+  city: string;
+  country: string;
+  connectedSince: string;
+  lastSeen: string;
+  secondsAgo: number;
+  isOnline: boolean;
+}
 
 const ROLES: { id: AdminUser["role"]; label: string; desc: string }[] = [
   {
@@ -56,6 +77,9 @@ function generateClientPassword(length = 12): string {
 
 export default function AdminUsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [presenceList, setPresenceList] = useState<AdminPresenceInfo[]>([]);
+  const [currentAdminEmail, setCurrentAdminEmail] = useState<string>("");
+  const [refreshingPresence, setRefreshingPresence] = useState(false);
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -106,9 +130,32 @@ export default function AdminUsersPage() {
     }
   };
 
+  const fetchPresence = async (manual = false) => {
+    if (manual) setRefreshingPresence(true);
+    try {
+      const res = await fetch("/api/admin/presence", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.all)) setPresenceList(data.all);
+      if (data.currentUserEmail) setCurrentAdminEmail(data.currentUserEmail);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      if (manual) setRefreshingPresence(false);
+    }
+  };
+
   useEffect(() => {
     fetchUsers();
+    fetchPresence();
+    const timer = setInterval(() => fetchPresence(false), 15_000);
+    return () => clearInterval(timer);
   }, []);
+
+  const onlinePresence = presenceList.filter((p) => p.isOnline);
+  const presenceByEmail = new Map(
+    presenceList.map((p) => [p.email.toLowerCase(), p])
+  );
 
   const showToast = (message: string, type: "success" | "error" = "success") => {
     setToast({ type, message });
@@ -434,6 +481,96 @@ export default function AdminUsersPage() {
         </div>
       </div>
 
+      {/* LIVE CONNECTED ADMINS PANEL */}
+      <div className="bg-white border border-emerald-300/80 rounded-sm shadow-sm p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#B1C7D4]/40 pb-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+            <div>
+              <h2 className="font-display text-sm sm:text-base text-bravio-volcanic uppercase tracking-wider flex items-center gap-2">
+                <span>Conectados al Admin en Tiempo Real</span>
+                <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-300 text-emerald-800 text-[10px] font-sans font-bold rounded-sm">
+                  {onlinePresence.length} {onlinePresence.length === 1 ? "usuario en línea" : "usuarios en línea"}
+                </span>
+              </h2>
+              <p className="text-[11px] font-sans text-bravio-tsunami">
+                Monitoreo en vivo de qué usuario está dentro del panel, qué sección está viendo, IP, dispositivo y ubicación.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => fetchPresence(true)}
+            disabled={refreshingPresence}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#F4F7F9] hover:bg-emerald-50 border border-[#B1C7D4] text-[11px] font-sans font-bold text-bravio-volcanic uppercase tracking-wider rounded-sm transition-colors self-start sm:self-auto"
+          >
+            <RefreshCw size={12} className={refreshingPresence ? "animate-spin" : ""} />
+            <span>Actualizar ahora</span>
+          </button>
+        </div>
+
+        {onlinePresence.length === 0 ? (
+          <div className="text-xs font-sans text-bravio-tsunami py-3 text-center">
+            Sincronizando sesiones activas...
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {onlinePresence.map((p) => {
+              const isMe = currentAdminEmail === p.email.toLowerCase();
+              return (
+                <div
+                  key={p.email}
+                  className="p-3.5 bg-emerald-50/40 border border-emerald-200 rounded-sm space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <Radio size={12} className="text-emerald-600 flex-shrink-0 animate-pulse" />
+                        <span className="font-display text-sm text-bravio-volcanic uppercase truncate">
+                          {p.name}
+                        </span>
+                        {isMe && (
+                          <span className="px-1.5 py-0.5 bg-white border border-emerald-300 text-emerald-800 text-[9px] font-sans font-bold uppercase rounded">
+                            Tú
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] font-mono text-bravio-tsunami truncate pl-5">
+                        {p.email}
+                      </p>
+                    </div>
+                    <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.5 bg-white border border-[#B1C7D4]/60 text-bravio-volcanic rounded flex-shrink-0">
+                      {p.role}
+                    </span>
+                  </div>
+
+                  <div className="px-2.5 py-1.5 bg-white border border-emerald-200/80 rounded-sm text-[11px] font-sans text-[#5E1C23] font-bold">
+                    Sección actual: {p.sectionLabel}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-mono text-bravio-tsunami">
+                    <span className="inline-flex items-center gap-1">
+                      <Monitor size={11} />
+                      {p.browser} · {p.os}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin size={11} />
+                      {p.city}, {p.country}
+                    </span>
+                    <span>IP: {p.ip}</span>
+                    <span className="inline-flex items-center gap-1 text-emerald-700 font-bold">
+                      <Clock size={11} />
+                      {p.secondsAgo <= 5 ? "Activo ahora" : `Hace ${p.secondsAgo}s`}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Users Table */}
       <div className="bg-white border border-[#B1C7D4]/60 rounded-sm shadow-sm overflow-x-auto">
         <table className="w-full text-left font-sans text-xs">
@@ -450,14 +587,27 @@ export default function AdminUsersPage() {
           <tbody className="divide-y divide-[#B1C7D4]/30 text-bravio-volcanic">
             {users.map((u) => {
               const isPrimary = u.email === "cbarron@ti-boot.com" || u.id === "usr-1";
+              const live = presenceByEmail.get(u.email.toLowerCase());
+              const isOnlineNow = Boolean(live?.isOnline);
               return (
                 <tr key={u.id} className="hover:bg-[#F8FAFB] transition-colors">
                   <td className="p-4 font-display font-medium text-sm text-bravio-volcanic uppercase">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                          isOnlineNow ? "bg-emerald-500 animate-pulse" : "bg-slate-300"
+                        }`}
+                        title={isOnlineNow ? "Conectado ahora" : "Desconectado"}
+                      />
                       <span>{u.name}</span>
                       {isPrimary && (
                         <span className="px-1.5 py-0.5 bg-amber-50 border border-amber-300 text-amber-800 text-[9px] font-sans font-bold uppercase rounded">
                           Principal
+                        </span>
+                      )}
+                      {isOnlineNow && (
+                        <span className="px-1.5 py-0.5 bg-emerald-50 border border-emerald-300 text-emerald-800 text-[9px] font-sans font-bold uppercase rounded">
+                          En Línea · {live?.sectionLabel}
                         </span>
                       )}
                     </div>

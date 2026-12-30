@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -26,8 +26,29 @@ import {
   User,
   Mail,
   Handshake,
+  Radio,
+  MapPin,
+  Monitor,
+  Clock,
 } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
+
+interface OnlineAdminUser {
+  email: string;
+  name: string;
+  role: string;
+  currentPath: string;
+  sectionLabel: string;
+  ip: string;
+  browser: string;
+  os: string;
+  city: string;
+  country: string;
+  connectedSince: string;
+  lastSeen: string;
+  secondsAgo: number;
+  isOnline: boolean;
+}
 
 const NAV_ITEMS = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -54,6 +75,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const pathname = usePathname();
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<{ name: string; email: string; role: string } | null>(null);
+  const [onlineAdmins, setOnlineAdmins] = useState<OnlineAdminUser[]>([]);
+  const [presenceOpen, setPresenceOpen] = useState(false);
+  const presenceRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (pathname === "/admin/login") return;
@@ -74,6 +98,61 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         router.push("/admin/login");
       });
   }, [pathname, router]);
+
+  // Real-time Admin Presence heartbeat (on route change + every 20s)
+  useEffect(() => {
+    if (pathname === "/admin/login" || !currentUser) return;
+
+    let cancelled = false;
+    const sendHeartbeat = async () => {
+      try {
+        const res = await fetch("/api/admin/presence", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: pathname }),
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data.online)) {
+          setOnlineAdmins(data.online);
+        }
+      } catch {
+        // ignore network hiccups
+      }
+    };
+
+    sendHeartbeat();
+    const timer = setInterval(sendHeartbeat, 20_000);
+
+    const handlePageHide = () => {
+      try {
+        const blob = new Blob([JSON.stringify({ action: "offline" })], {
+          type: "application/json",
+        });
+        navigator.sendBeacon("/api/admin/presence", blob);
+      } catch {}
+    };
+    window.addEventListener("pagehide", handlePageHide);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener("pagehide", handlePageHide);
+    };
+  }, [pathname, currentUser]);
+
+  // Close presence popover on outside click
+  useEffect(() => {
+    if (!presenceOpen) return;
+    const onClick = (e: MouseEvent) => {
+      if (presenceRef.current && !presenceRef.current.contains(e.target as Node)) {
+        setPresenceOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [presenceOpen]);
 
   const handleLogout = async () => {
     try {
@@ -182,6 +261,103 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </span>
           </div>
           <div className="flex items-center gap-3">
+            {/* Live Online Admins Pill + Popover */}
+            <div className="relative" ref={presenceRef}>
+              <button
+                type="button"
+                onClick={() => setPresenceOpen((v) => !v)}
+                className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 rounded text-[11px] font-bold transition-colors"
+                title="Ver usuarios conectados al panel en tiempo real"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span>
+                  {onlineAdmins.length > 0 ? onlineAdmins.length : 1}{" "}
+                  {(onlineAdmins.length || 1) === 1 ? "conectado" : "conectados"}
+                </span>
+              </button>
+
+              {presenceOpen && (
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-[#B1C7D4] rounded-sm shadow-2xl z-50 overflow-hidden">
+                  <div className="px-4 py-3 bg-[#F8FAFB] border-b border-[#B1C7D4]/50 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Radio size={14} className="text-emerald-600 animate-pulse" />
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#605246]">
+                        Conectados al Admin Ahora
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-mono text-emerald-700 font-bold">
+                      {onlineAdmins.length} en línea
+                    </span>
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto divide-y divide-[#B1C7D4]/30">
+                    {onlineAdmins.length === 0 ? (
+                      <div className="p-4 text-xs text-[#849AAD] text-center">
+                        Sincronizando presencia en vivo...
+                      </div>
+                    ) : (
+                      onlineAdmins.map((u) => {
+                        const isMe =
+                          currentUser?.email?.toLowerCase() === u.email.toLowerCase();
+                        return (
+                          <div key={u.email} className="p-3.5 hover:bg-[#F8FAFB] space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
+                                <span className="text-xs font-bold text-[#605246] truncate">
+                                  {u.name}
+                                  {isMe && (
+                                    <span className="ml-1.5 text-[10px] font-normal text-[#849AAD]">
+                                      (Tú)
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                              <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 rounded bg-[#F4F7F9] border border-[#B1C7D4]/50 text-[#605246] flex-shrink-0">
+                                {u.role}
+                              </span>
+                            </div>
+
+                            <div className="text-[11px] text-[#5E1C23] font-bold pl-4">
+                              Viendo: {u.sectionLabel}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-4 text-[10px] text-[#849AAD] font-mono">
+                              <span className="inline-flex items-center gap-1">
+                                <Monitor size={10} />
+                                {u.browser} / {u.os}
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin size={10} />
+                                {u.city}, {u.country}
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Clock size={10} />
+                                {u.secondsAgo <= 5 ? "ahora" : `hace ${u.secondsAgo}s`}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className="px-4 py-2.5 bg-[#F8FAFB] border-t border-[#B1C7D4]/50 flex items-center justify-between">
+                    <span className="text-[10px] text-[#849AAD]">
+                      Actualización automática cada 20s
+                    </span>
+                    <Link
+                      href="/admin/users"
+                      onClick={() => setPresenceOpen(false)}
+                      className="text-[10px] font-bold text-[#5E1C23] hover:underline uppercase"
+                    >
+                      Ver usuarios →
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               onClick={handleLogout}
               className="text-xs font-bold text-[#5E1C23] hover:underline flex items-center gap-1.5"
@@ -189,7 +365,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <LogOut size={13} />
               <span>Salir</span>
             </button>
-            <span className="text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-500/30 px-2.5 py-1 rounded font-bold">
+            <span className="hidden sm:inline-block text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-500/30 px-2.5 py-1 rounded font-bold">
               Sesión Segura TLS
             </span>
           </div>

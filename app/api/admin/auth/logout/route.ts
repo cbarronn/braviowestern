@@ -6,12 +6,14 @@ export async function POST() {
   try {
     const session = await getAdminSession();
     if (session) {
+      db.markAdminOffline(session.email);
       db.addAudit(
         "AUTH_LOGOUT",
         "Security",
         session.email,
         `Cierre de sesión de ${session.name}`
       );
+      await db.flushPersist();
     }
     await clearAdminSession();
     return NextResponse.json({ success: true, message: "Sesión cerrada correctamente." });

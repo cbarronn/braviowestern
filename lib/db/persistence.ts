@@ -34,6 +34,7 @@ export interface PersistedDbSnapshot {
   kardexSeq: number;
   pageVisits: any[];
   productInteractions?: any[];
+  adminPresence?: any[];
   auditLogs: any[];
   paymentSettings: any;
   siteTexts?: any;
