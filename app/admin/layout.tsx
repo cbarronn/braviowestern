@@ -25,6 +25,7 @@ import {
   LogOut,
   User,
   Mail,
+  Handshake,
 } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
 
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
   { href: "/admin/products", label: "Catálogo de Productos", icon: Package },
   { href: "/admin/inventory", label: "Matriz de Inventario", icon: Boxes },
+  { href: "/admin/consignment", label: "Consignación & Socios", icon: Handshake },
   { href: "/admin/orders", label: "Pedidos & Envíos", icon: ShoppingBag },
   { href: "/admin/settings/payments", label: "Métodos de Pago & SPEI", icon: CreditCard },
   { href: "/admin/customers", label: "Clientes", icon: Users },

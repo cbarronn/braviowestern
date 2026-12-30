@@ -1,0 +1,1293 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import {
+  Handshake,
+  Plus,
+  Download,
+  Printer,
+  MessageCircle,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  Trash2,
+  RotateCcw,
+  DollarSign,
+  Users,
+  FileText,
+  BarChart3,
+  Edit3,
+} from "lucide-react";
+import { ConsignmentPartner, ConsignmentRecord, Product } from "@/lib/types";
+import { CruzDeHierro } from "@/components/ui/BravioLogo";
+
+const STATUS_BADGES: Record<ConsignmentRecord["status"], { label: string; cls: string }> = {
+  en_consignacion: { label: "En Consignación", cls: "bg-amber-50 text-amber-800 border-amber-300" },
+  parcial: { label: "Liquidación Parcial", cls: "bg-blue-50 text-blue-800 border-blue-300" },
+  liquidado: { label: "Liquidado", cls: "bg-emerald-50 text-emerald-800 border-emerald-300" },
+  devuelto: { label: "Devuelto", cls: "bg-gray-100 text-gray-700 border-gray-300" },
+};
+
+export default function AdminConsignmentPage() {
+  const [activeTab, setActiveTab] = useState<"deliveries" | "partners" | "report">("deliveries");
+  const [partners, setPartners] = useState<ConsignmentPartner[]>([]);
+  const [records, setRecords] = useState<ConsignmentRecord[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [selectedRecord, setSelectedRecord] = useState<ConsignmentRecord | null>(null);
+  const [partnerFilter, setPartnerFilter] = useState<string>("all");
+  const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Partner Modal (Create / Edit)
+  const [isPartnerModalOpen, setIsPartnerModalOpen] = useState(false);
+  const [editingPartnerId, setEditingPartnerId] = useState<string | null>(null);
+  const [partnerForm, setPartnerForm] = useState({
+    businessName: "",
+    contactName: "",
+    phone: "",
+    email: "",
+    address: "",
+    city: "",
+    state: "Guanajuato",
+    rfc: "",
+    commissionPercent: "20",
+    settlementDays: "30",
+    notes: "",
+  });
+
+  // Delivery Modal
+  const [isDeliveryModalOpen, setIsDeliveryModalOpen] = useState(false);
+  const [deliveryForm, setDeliveryForm] = useState<{
+    partnerId: string;
+    dueDate: string;
+    commissionPercent: string;
+    notes: string;
+    items: { sku: string; size: string; qty: number }[];
+  }>({
+    partnerId: "",
+    dueDate: "",
+    commissionPercent: "20",
+    notes: "",
+    items: [{ sku: "", size: "27 MX", qty: 1 }],
+  });
+
+  // Payment input for selected delivery
+  const [paymentAmount, setPaymentAmount] = useState("");
+
+  const showToast = (message: string, type: "success" | "error" = "success") => {
+    setToast({ type, message });
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  const fetchAll = async (keepRecordId?: string) => {
+    try {
+      const res = await fetch("/api/admin/consignment");
+      const data = await res.json();
+      if (data.success) {
+        setPartners(data.partners || []);
+        setRecords(data.records || []);
+        setProducts(data.products || []);
+        const targetId = keepRecordId || selectedRecord?.id;
+        const found =
+          (data.records || []).find((r: ConsignmentRecord) => r.id === targetId) ||
+          (data.records || [])[0] ||
+          null;
+        setSelectedRecord(found);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  useEffect(() => {
+    fetchAll();
+  }, []);
+
+  // Partner CRUD
+  const openCreatePartner = () => {
+    setEditingPartnerId(null);
+    setPartnerForm({
+      businessName: "",
+      contactName: "",
+      phone: "",
+      email: "",
+      address: "",
+      city: "",
+      state: "Guanajuato",
+      rfc: "",
+      commissionPercent: "20",
+      settlementDays: "30",
+      notes: "",
+    });
+    setIsPartnerModalOpen(true);
+  };
+
+  const openEditPartner = (p: ConsignmentPartner) => {
+    setEditingPartnerId(p.id);
+    setPartnerForm({
+      businessName: p.businessName,
+      contactName: p.contactName,
+      phone: p.phone,
+      email: p.email || "",
+      address: p.address || "",
+      city: p.city || "",
+      state: p.state || "",
+      rfc: p.rfc || "",
+      commissionPercent: String(p.commissionPercent),
+      settlementDays: String(p.settlementDays),
+      notes: p.notes || "",
+    });
+    setIsPartnerModalOpen(true);
+  };
+
+  const handleSavePartner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/consignment", {
+        method: editingPartnerId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          editingPartnerId
+            ? {
+                action: "update_partner",
+                id: editingPartnerId,
+                updates: {
+                  ...partnerForm,
+                  commissionPercent: Number(partnerForm.commissionPercent),
+                  settlementDays: Number(partnerForm.settlementDays),
+                },
+              }
+            : {
+                entity: "partner",
+                ...partnerForm,
+                commissionPercent: Number(partnerForm.commissionPercent),
+                settlementDays: Number(partnerForm.settlementDays),
+              }
+        ),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || "Error al guardar socio.", "error");
+        return;
+      }
+      showToast(
+        editingPartnerId
+          ? "Datos del socio actualizados."
+          : `Socio ${data.partner.businessName} agregado al catálogo.`
+      );
+      setIsPartnerModalOpen(false);
+      fetchAll();
+    } catch {
+      showToast("Error de conexión.", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeletePartner = async (p: ConsignmentPartner) => {
+    if (!confirm(`¿Eliminar al socio ${p.businessName}?`)) return;
+    try {
+      const res = await fetch(`/api/admin/consignment?id=${encodeURIComponent(p.id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || "No se pudo eliminar.", "error");
+        return;
+      }
+      showToast(`Socio ${p.businessName} eliminado.`);
+      fetchAll();
+    } catch {
+      showToast("Error de conexión.", "error");
+    }
+  };
+
+  // New Delivery Modal
+  const openDeliveryModal = () => {
+    if (partners.length === 0) {
+      showToast("Primero da de alta al menos un Socio / Tienda en el catálogo.", "error");
+      openCreatePartner();
+      return;
+    }
+    const firstPartner = partners[0];
+    const firstProduct = products[0];
+    const due = new Date(Date.now() + (firstPartner.settlementDays || 30) * 86400000)
+      .toISOString()
+      .slice(0, 10);
+
+    setDeliveryForm({
+      partnerId: firstPartner.id,
+      dueDate: due,
+      commissionPercent: String(firstPartner.commissionPercent),
+      notes: "",
+      items: [
+        {
+          sku: firstProduct?.sku || "",
+          size: firstProduct?.variants?.[0]?.size || "27 MX",
+          qty: 1,
+        },
+      ],
+    });
+    setIsDeliveryModalOpen(true);
+  };
+
+  const handleCreateDelivery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validItems = deliveryForm.items.filter((it) => it.sku && it.size && it.qty > 0);
+    if (!deliveryForm.partnerId || validItems.length === 0) {
+      showToast("Selecciona socio y al menos un producto con cantidad.", "error");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/consignment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entity: "delivery",
+          partnerId: deliveryForm.partnerId,
+          dueDate: deliveryForm.dueDate,
+          commissionPercent: Number(deliveryForm.commissionPercent),
+          notes: deliveryForm.notes,
+          items: validItems,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || "Error al registrar entrega.", "error");
+        return;
+      }
+      showToast(
+        `Remisión ${data.record.folio} creada. Stock descontado y registrado en Kárdex.`
+      );
+      setIsDeliveryModalOpen(false);
+      setActiveTab("deliveries");
+      fetchAll(data.record.id);
+    } catch {
+      showToast("Error de conexión.", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Sell or Return 1+ pairs on an item
+  const handleItemAction = async (
+    rec: ConsignmentRecord,
+    sku: string,
+    size: string,
+    action: "sell" | "return",
+    qty = 1
+  ) => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/consignment", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          recordId: rec.id,
+          sku,
+          size,
+          qty,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || "Error al actualizar partida.", "error");
+        return;
+      }
+      showToast(
+        action === "sell"
+          ? `Venta registrada (+${qty} par) en ${rec.folio}.`
+          : `Devolución registrada (+${qty} par reingresado al inventario y Kárdex).`
+      );
+      fetchAll(rec.id);
+    } catch {
+      showToast("Error de conexión.", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRegisterPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRecord || !paymentAmount || Number(paymentAmount) <= 0) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/consignment", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "payment",
+          recordId: selectedRecord.id,
+          amount: Number(paymentAmount),
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Abono de $${Number(paymentAmount).toLocaleString("es-MX")} MXN registrado.`);
+        setPaymentAmount("");
+        fetchAll(selectedRecord.id);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Compute Global KPIs & Partner Statement
+  const partnerSummaries = partners.map((p) => {
+    const pRecs = records.filter((r) => r.partnerId === p.id);
+    let delivered = 0;
+    let sold = 0;
+    let returned = 0;
+    let pendingValue = 0;
+    let soldNet = 0;
+    let paid = 0;
+
+    for (const r of pRecs) {
+      paid += r.amountPaid || 0;
+      const factor = 1 - (r.commissionPercent || 0) / 100;
+      for (const it of r.items) {
+        const pend = Math.max(0, it.deliveredQty - it.soldQty - it.returnedQty);
+        delivered += it.deliveredQty;
+        sold += it.soldQty;
+        returned += it.returnedQty;
+        pendingValue += pend * it.unitPrice * factor;
+        soldNet += it.soldQty * it.unitPrice * factor;
+      }
+    }
+    const pendingPairs = Math.max(0, delivered - sold - returned);
+    const balanceDue = Math.max(0, Math.round(soldNet - paid));
+
+    return {
+      partner: p,
+      delivered,
+      sold,
+      returned,
+      pendingPairs,
+      pendingValue: Math.round(pendingValue),
+      soldNet: Math.round(soldNet),
+      paid: Math.round(paid),
+      balanceDue,
+    };
+  });
+
+  const totalPendingPairs = partnerSummaries.reduce((a, s) => a + s.pendingPairs, 0);
+  const totalPendingValue = partnerSummaries.reduce((a, s) => a + s.pendingValue, 0);
+  const totalBalanceDue = partnerSummaries.reduce((a, s) => a + s.balanceDue, 0);
+  const activePartnersWithStock = partnerSummaries.filter((s) => s.pendingPairs > 0).length;
+
+  const filteredRecords = records.filter(
+    (r) => partnerFilter === "all" || r.partnerId === partnerFilter
+  );
+
+  const selectedPartnerObj = selectedRecord
+    ? partners.find((p) => p.id === selectedRecord.partnerId)
+    : null;
+
+  const calcRecordTotals = (rec: ConsignmentRecord) => {
+    const factor = 1 - (rec.commissionPercent || 0) / 100;
+    let pendingPairs = 0;
+    let pendingNet = 0;
+    let soldNet = 0;
+    for (const it of rec.items) {
+      const pend = Math.max(0, it.deliveredQty - it.soldQty - it.returnedQty);
+      pendingPairs += pend;
+      pendingNet += pend * it.unitPrice * factor;
+      soldNet += it.soldQty * it.unitPrice * factor;
+    }
+    return {
+      pendingPairs,
+      pendingNet: Math.round(pendingNet),
+      soldNet: Math.round(soldNet),
+      due: Math.max(0, Math.round(soldNet - (rec.amountPaid || 0))),
+    };
+  };
+
+  return (
+    <div className="space-y-6 max-w-7xl font-[SpaceGrotesk] text-[#605246]">
+      {toast && (
+        <div
+          className={`fixed top-6 right-6 z-50 bg-white border-2 px-5 py-3 shadow-2xl flex items-center gap-3 text-xs font-bold print:hidden ${
+            toast.type === "success"
+              ? "border-emerald-500 text-emerald-800"
+              : "border-red-500 text-red-800"
+          }`}
+        >
+          {toast.type === "success" ? (
+            <CheckCircle2 size={18} className="text-emerald-600" />
+          ) : (
+            <AlertCircle size={18} className="text-red-600" />
+          )}
+          <span>{toast.message}</span>
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-[#B1C7D4]/40 pb-5 print:hidden">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <CruzDeHierro size={14} color="#5E1C23" />
+            <span className="text-[10px] tracking-[0.2em] text-[#849AAD] uppercase font-bold">
+              Boutiques, Distribuidores & Showrooms · Ligado a Kárdex
+            </span>
+          </div>
+          <h1 className="font-archivo text-2xl sm:text-3xl text-[#605246] uppercase tracking-wide">
+            CONSIGNACIÓN & SOCIOS
+          </h1>
+          <p className="text-xs text-[#849AAD] mt-1">
+            Controla qué pares dejaste en cada tienda, registra ventas/devoluciones con reingreso automático al Kárdex y exporta estados de cuenta.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => (window.location.href = "/api/admin/consignment/export")}
+            className="px-3.5 py-2.5 bg-white border border-[#B1C7D4] hover:bg-[#F4F7F9] text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5"
+          >
+            <Download size={14} className="text-[#5E1C23]" />
+            <span>Reporte Excel</span>
+          </button>
+
+          <button
+            onClick={openCreatePartner}
+            className="px-3.5 py-2.5 bg-white border border-[#5E1C23] hover:bg-[#5E1C23]/5 text-[#5E1C23] text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5"
+          >
+            <Users size={14} />
+            <span>+ Nuevo Socio</span>
+          </button>
+
+          <button
+            onClick={openDeliveryModal}
+            className="px-4 py-2.5 bg-[#5E1C23] hover:bg-[#47151a] text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 shadow-sm"
+          >
+            <Plus size={15} />
+            <span>Entregar Producto</span>
+          </button>
+        </div>
+      </div>
+
+      {/* KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 print:hidden">
+        <div className="bg-white border border-[#B1C7D4]/60 p-4 rounded-sm shadow-xs">
+          <span className="text-[10px] uppercase tracking-wider text-[#849AAD] font-bold block">
+            Pares Afuera (En Tiendas)
+          </span>
+          <span className="font-archivo text-2xl text-[#5E1C23] mt-1 block">
+            {totalPendingPairs}
+          </span>
+        </div>
+        <div className="bg-white border border-[#B1C7D4]/60 p-4 rounded-sm shadow-xs">
+          <span className="text-[10px] uppercase tracking-wider text-[#849AAD] font-bold block">
+            Valor Mercancía Afuera
+          </span>
+          <span className="font-archivo text-2xl text-[#605246] mt-1 block">
+            ${totalPendingValue.toLocaleString("es-MX")}
+          </span>
+        </div>
+        <div className="bg-white border border-[#B1C7D4]/60 p-4 rounded-sm shadow-xs">
+          <span className="text-[10px] uppercase tracking-wider text-[#849AAD] font-bold block">
+            Saldo por Cobrar (Vendidos)
+          </span>
+          <span className="font-archivo text-2xl text-emerald-700 mt-1 block">
+            ${totalBalanceDue.toLocaleString("es-MX")}
+          </span>
+        </div>
+        <div className="bg-white border border-[#B1C7D4]/60 p-4 rounded-sm shadow-xs">
+          <span className="text-[10px] uppercase tracking-wider text-[#849AAD] font-bold block">
+            Socios con Mercancía
+          </span>
+          <span className="font-archivo text-2xl text-[#605246] mt-1 block">
+            {activePartnersWithStock} / {partners.length}
+          </span>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#B1C7D4]/40 pb-3 print:hidden">
+        <div className="flex gap-2">
+          <button
+            onClick={() => setActiveTab("deliveries")}
+            className={`px-4 py-2 text-xs font-bold uppercase tracking-wider border inline-flex items-center gap-1.5 ${
+              activeTab === "deliveries"
+                ? "bg-[#5E1C23] border-[#5E1C23] text-white"
+                : "bg-white border-[#B1C7D4] text-[#605246]"
+            }`}
+          >
+            <FileText size={14} />
+            <span>Entregas & Remisiones ({records.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab("partners")}
+            className={`px-4 py-2 text-xs font-bold uppercase tracking-wider border inline-flex items-center gap-1.5 ${
+              activeTab === "partners"
+                ? "bg-[#5E1C23] border-[#5E1C23] text-white"
+                : "bg-white border-[#B1C7D4] text-[#605246]"
+            }`}
+          >
+            <Users size={14} />
+            <span>Catálogo de Socios ({partners.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab("report")}
+            className={`px-4 py-2 text-xs font-bold uppercase tracking-wider border inline-flex items-center gap-1.5 ${
+              activeTab === "report"
+                ? "bg-[#5E1C23] border-[#5E1C23] text-white"
+                : "bg-white border-[#B1C7D4] text-[#605246]"
+            }`}
+          >
+            <BarChart3 size={14} />
+            <span>Estado de Cuenta</span>
+          </button>
+        </div>
+
+        {activeTab === "deliveries" && partners.length > 0 && (
+          <select
+            value={partnerFilter}
+            onChange={(e) => setPartnerFilter(e.target.value)}
+            className="bg-white border border-[#B1C7D4] px-3 py-2 text-xs focus:outline-none focus:border-[#5E1C23]"
+          >
+            <option value="all">Todos los socios</option>
+            {partners.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.businessName}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* TAB 1: ENTREGAS & REMISIONES */}
+      {activeTab === "deliveries" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* List */}
+          <div className="lg:col-span-5 bg-white border border-[#B1C7D4]/60 p-5 rounded-sm space-y-3 print:hidden">
+            <h3 className="font-archivo text-sm uppercase text-[#605246]">
+              Remisiones de Consignación ({filteredRecords.length})
+            </h3>
+            {filteredRecords.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#849AAD] bg-[#F4F7F9] border border-dashed border-[#B1C7D4] space-y-3">
+                <p>Aún no has entregado producto a consignación.</p>
+                <button
+                  onClick={openDeliveryModal}
+                  className="px-4 py-2 bg-[#5E1C23] text-white font-bold uppercase text-[10px]"
+                >
+                  + Registrar Primera Entrega
+                </button>
+              </div>
+            ) : (
+              filteredRecords.map((r) => {
+                const st = STATUS_BADGES[r.status];
+                const t = calcRecordTotals(r);
+                return (
+                  <div
+                    key={r.id}
+                    onClick={() => setSelectedRecord(r)}
+                    className={`p-3.5 border rounded-sm cursor-pointer transition-all ${
+                      selectedRecord?.id === r.id
+                        ? "bg-[#5E1C23]/5 border-[#5E1C23] ring-1 ring-[#5E1C23]"
+                        : "bg-[#F8FAFB] border-[#B1C7D4]/40 hover:border-[#605246]/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-xs font-bold text-[#5E1C23]">{r.folio}</span>
+                      <span className={`px-2 py-0.5 border text-[9px] font-bold uppercase ${st.cls}`}>
+                        {st.label}
+                      </span>
+                    </div>
+                    <p className="font-bold text-xs text-[#605246] mt-1.5">{r.partnerName}</p>
+                    <div className="flex items-center justify-between text-[11px] text-[#849AAD] mt-1">
+                      <span>{t.pendingPairs} par(es) en tienda</span>
+                      <span>Corte: {r.dueDate}</span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Detail & Printable Remisión */}
+          <div className="lg:col-span-7 bg-white border border-[#B1C7D4]/60 p-6 rounded-sm space-y-5 print:col-span-12 print:border-none">
+            {selectedRecord ? (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#B1C7D4]/40 pb-4">
+                  <div>
+                    <span className="text-[10px] uppercase tracking-widest text-[#849AAD] font-bold block">
+                      Remisión de Mercancía a Consignación · BRAVÍO Western
+                    </span>
+                    <h3 className="font-archivo text-xl text-[#605246] uppercase mt-0.5">
+                      {selectedRecord.folio} · {selectedRecord.partnerName}
+                    </h3>
+                    <p className="text-[11px] text-[#849AAD] mt-0.5">
+                      Entrega: {new Date(selectedRecord.deliveredAt).toLocaleDateString("es-MX")} · Corte:{" "}
+                      <strong>{selectedRecord.dueDate}</strong> · Comisión acordada:{" "}
+                      <strong>{selectedRecord.commissionPercent}%</strong>
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 print:hidden">
+                    <button
+                      onClick={() => window.print()}
+                      className="px-3 py-1.5 bg-white border border-[#B1C7D4] hover:bg-[#F4F7F9] text-[10px] font-bold uppercase inline-flex items-center gap-1"
+                    >
+                      <Printer size={13} /> Imprimir Remisión
+                    </button>
+                    {selectedPartnerObj?.phone && (
+                      <a
+                        href={`https://wa.me/${
+                          selectedPartnerObj.phone.replace(/\D/g, "").length === 10
+                            ? "52" + selectedPartnerObj.phone.replace(/\D/g, "")
+                            : selectedPartnerObj.phone.replace(/\D/g, "")
+                        }?text=${encodeURIComponent(
+                          `Hola ${selectedPartnerObj.contactName}, te comparto el estatus de la consignación ${selectedRecord.folio} (${selectedRecord.partnerName}). Pares pendientes en tienda: ${calcRecordTotals(selectedRecord).pendingPairs}. Fecha de corte: ${selectedRecord.dueDate}.`
+                        )}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase inline-flex items-center gap-1"
+                      >
+                        <MessageCircle size={13} /> WhatsApp
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {/* Items table */}
+                <div className="overflow-x-auto border border-[#B1C7D4]/50">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#F4F7F9] text-[#849AAD] uppercase text-[9px] font-bold">
+                      <tr>
+                        <th className="p-2.5">Modelo / Talla</th>
+                        <th className="p-2.5 text-center">Entreg.</th>
+                        <th className="p-2.5 text-center">Vend.</th>
+                        <th className="p-2.5 text-center">Dev.</th>
+                        <th className="p-2.5 text-center">En Tienda</th>
+                        <th className="p-2.5 text-right print:hidden">Registrar</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#B1C7D4]/30">
+                      {selectedRecord.items.map((it, idx) => {
+                        const pend = Math.max(0, it.deliveredQty - it.soldQty - it.returnedQty);
+                        return (
+                          <tr key={`${it.sku}-${it.size}-${idx}`}>
+                            <td className="p-2.5">
+                              <span className="font-mono font-bold text-[#5E1C23] block text-[10px]">
+                                {it.sku} · Talla {it.size}
+                              </span>
+                              <span className="font-bold text-[#605246]">{it.productName}</span>
+                              <span className="block text-[10px] text-[#849AAD]">
+                                ${it.unitPrice.toLocaleString("es-MX")} público
+                              </span>
+                            </td>
+                            <td className="p-2.5 text-center font-mono">{it.deliveredQty}</td>
+                            <td className="p-2.5 text-center font-mono text-emerald-700 font-bold">
+                              {it.soldQty}
+                            </td>
+                            <td className="p-2.5 text-center font-mono text-[#849AAD]">
+                              {it.returnedQty}
+                            </td>
+                            <td className="p-2.5 text-center font-mono font-bold text-[#5E1C23]">
+                              {pend}
+                            </td>
+                            <td className="p-2.5 text-right print:hidden">
+                              {pend > 0 ? (
+                                <div className="flex items-center justify-end gap-1">
+                                  <button
+                                    disabled={saving}
+                                    onClick={() =>
+                                      handleItemAction(selectedRecord, it.sku, it.size, "sell", 1)
+                                    }
+                                    className="px-2 py-1 bg-emerald-50 hover:bg-emerald-600 hover:text-white border border-emerald-300 text-emerald-800 text-[9px] font-bold uppercase"
+                                    title="Registrar 1 par vendido"
+                                  >
+                                    +1 Venta
+                                  </button>
+                                  <button
+                                    disabled={saving}
+                                    onClick={() =>
+                                      handleItemAction(selectedRecord, it.sku, it.size, "return", 1)
+                                    }
+                                    className="px-2 py-1 bg-amber-50 hover:bg-amber-600 hover:text-white border border-amber-300 text-amber-800 text-[9px] font-bold uppercase inline-flex items-center gap-0.5"
+                                    title="Regresar 1 par a bodega (reingresa al Kárdex)"
+                                  >
+                                    <RotateCcw size={10} /> +1 Dev.
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[10px] text-emerald-700 font-bold uppercase">
+                                  Cerrado
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Financials & Payment registration */}
+                {(() => {
+                  const t = calcRecordTotals(selectedRecord);
+                  return (
+                    <div className="grid grid-cols-3 gap-3 p-3.5 bg-[#F4F7F9] border border-[#B1C7D4]/50 text-center text-xs">
+                      <div>
+                        <span className="text-[9px] uppercase font-bold text-[#849AAD] block">
+                          Vendido Neto (-{selectedRecord.commissionPercent}%)
+                        </span>
+                        <span className="font-mono font-bold text-sm text-[#605246]">
+                          ${t.soldNet.toLocaleString("es-MX")}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[9px] uppercase font-bold text-[#849AAD] block">
+                          Pagado / Abonado
+                        </span>
+                        <span className="font-mono font-bold text-sm text-emerald-700">
+                          ${(selectedRecord.amountPaid || 0).toLocaleString("es-MX")}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[9px] uppercase font-bold text-[#849AAD] block">
+                          Saldo por Cobrar
+                        </span>
+                        <span className="font-mono font-bold text-sm text-[#5E1C23]">
+                          ${t.due.toLocaleString("es-MX")}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <form
+                  onSubmit={handleRegisterPayment}
+                  className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#B1C7D4]/40 print:hidden"
+                >
+                  <DollarSign size={15} className="text-[#5E1C23]" />
+                  <input
+                    type="number"
+                    min={1}
+                    step="any"
+                    value={paymentAmount}
+                    onChange={(e) => setPaymentAmount(e.target.value)}
+                    placeholder="Monto recibido del socio ($ MXN)"
+                    className="flex-1 min-w-[180px] bg-[#F4F7F9] border border-[#B1C7D4] px-3 py-2 text-xs font-mono"
+                  />
+                  <button
+                    type="submit"
+                    disabled={saving || !paymentAmount}
+                    className="px-4 py-2 bg-[#5E1C23] hover:bg-[#47151a] disabled:opacity-40 text-white text-xs font-bold uppercase"
+                  >
+                    Registrar Pago
+                  </button>
+                </form>
+
+                {/* Signature block for Print / PDF */}
+                <div className="hidden print:grid grid-cols-2 gap-12 pt-16 text-center text-xs">
+                  <div className="border-t border-black pt-2">
+                    <strong>Entrega · Taller BRAVÍO Western</strong>
+                    <span className="block text-[10px]">León, Guanajuato</span>
+                  </div>
+                  <div className="border-t border-black pt-2">
+                    <strong>Recibe a Consignación · {selectedRecord.partnerName}</strong>
+                    <span className="block text-[10px]">
+                      Nombre y Firma de conformidad ({selectedPartnerObj?.contactName || ""})
+                    </span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="p-10 text-center text-xs text-[#849AAD]">
+                Selecciona una remisión para ver el detalle de pares en tienda, registrar ventas, devoluciones o imprimir el comprobante.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: CATÁLOGO DE SOCIOS */}
+      {activeTab === "partners" && (
+        <div className="bg-white border border-[#B1C7D4]/60 overflow-x-auto rounded-sm shadow-xs">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#F4F7F9] border-b border-[#B1C7D4]/40 text-[#849AAD] uppercase text-[10px] font-bold">
+              <tr>
+                <th className="p-4">Tienda / Socio</th>
+                <th className="p-4">Contacto & Teléfono</th>
+                <th className="p-4">Ubicación & RFC</th>
+                <th className="p-4 text-center">Comisión / Corte</th>
+                <th className="p-4 text-right">Acciones</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#B1C7D4]/20">
+              {partners.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-10 text-center text-xs text-[#849AAD]">
+                    No hay socios a consignación dados de alta aún. Haz clic en <strong>+ Nuevo Socio</strong>.
+                  </td>
+                </tr>
+              ) : (
+                partners.map((p) => (
+                  <tr key={p.id} className="hover:bg-[#F4F7F9]/60">
+                    <td className="p-4">
+                      <span className="font-archivo text-sm text-[#605246] uppercase block">
+                        {p.businessName}
+                      </span>
+                      {p.notes && <span className="text-[10px] text-[#849AAD]">{p.notes}</span>}
+                    </td>
+                    <td className="p-4">
+                      <span className="font-bold block">{p.contactName}</span>
+                      <span className="text-[11px] font-mono text-[#5E1C23] block">{p.phone}</span>
+                      {p.email && <span className="text-[10px] text-[#849AAD]">{p.email}</span>}
+                    </td>
+                    <td className="p-4">
+                      <span className="block">
+                        {p.city}, {p.state}
+                      </span>
+                      {p.address && <span className="text-[10px] text-[#849AAD] block">{p.address}</span>}
+                      {p.rfc && <span className="text-[10px] font-mono font-bold">RFC: {p.rfc}</span>}
+                    </td>
+                    <td className="p-4 text-center font-mono">
+                      <span className="font-bold text-[#5E1C23] block">{p.commissionPercent}%</span>
+                      <span className="text-[10px] text-[#849AAD]">Corte c/{p.settlementDays} días</span>
+                    </td>
+                    <td className="p-4 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => openEditPartner(p)}
+                          className="p-2 bg-white border border-[#B1C7D4] hover:bg-[#F4F7F9]"
+                          title="Editar socio"
+                        >
+                          <Edit3 size={13} />
+                        </button>
+                        <button
+                          onClick={() => handleDeletePartner(p)}
+                          className="p-2 bg-white border border-red-200 text-red-600 hover:bg-red-50"
+                          title="Eliminar socio"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* TAB 3: REPORTE / ESTADO DE CUENTA POR SOCIO */}
+      {activeTab === "report" && (
+        <div className="bg-white border border-[#B1C7D4]/60 overflow-x-auto rounded-sm shadow-xs">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#F4F7F9] border-b border-[#B1C7D4]/40 text-[#849AAD] uppercase text-[10px] font-bold">
+              <tr>
+                <th className="p-3.5">Tienda / Socio</th>
+                <th className="p-3.5 text-center">Entregados</th>
+                <th className="p-3.5 text-center">Vendidos</th>
+                <th className="p-3.5 text-center">Devueltos</th>
+                <th className="p-3.5 text-center">En Tienda</th>
+                <th className="p-3.5 text-right">Valor Afuera</th>
+                <th className="p-3.5 text-right">Vendido Neto</th>
+                <th className="p-3.5 text-right">Pagado</th>
+                <th className="p-3.5 text-right">Por Cobrar</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#B1C7D4]/20 font-mono">
+              {partnerSummaries.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="p-10 text-center font-sans text-xs text-[#849AAD]">
+                    Sin datos aún. Registra socios y entregas para ver el estado de cuenta consolidado.
+                  </td>
+                </tr>
+              ) : (
+                partnerSummaries.map((s) => (
+                  <tr key={s.partner.id} className="hover:bg-[#F4F7F9]/60">
+                    <td className="p-3.5 font-sans">
+                      <span className="font-bold text-[#605246] block">{s.partner.businessName}</span>
+                      <span className="text-[10px] text-[#849AAD]">
+                        {s.partner.city} · Com. {s.partner.commissionPercent}%
+                      </span>
+                    </td>
+                    <td className="p-3.5 text-center">{s.delivered}</td>
+                    <td className="p-3.5 text-center text-emerald-700 font-bold">{s.sold}</td>
+                    <td className="p-3.5 text-center text-[#849AAD]">{s.returned}</td>
+                    <td className="p-3.5 text-center font-bold text-[#5E1C23]">{s.pendingPairs}</td>
+                    <td className="p-3.5 text-right">${s.pendingValue.toLocaleString("es-MX")}</td>
+                    <td className="p-3.5 text-right">${s.soldNet.toLocaleString("es-MX")}</td>
+                    <td className="p-3.5 text-right text-emerald-700">
+                      ${s.paid.toLocaleString("es-MX")}
+                    </td>
+                    <td className="p-3.5 text-right font-bold text-[#5E1C23]">
+                      ${s.balanceDue.toLocaleString("es-MX")}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* MODAL: ALTA / EDICIÓN DE SOCIO */}
+      {isPartnerModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white border border-[#B1C7D4] w-full max-w-xl p-6 space-y-5 shadow-2xl my-8">
+            <div className="flex justify-between items-center border-b border-[#B1C7D4]/40 pb-3">
+              <div className="flex items-center gap-2">
+                <Handshake size={18} className="text-[#5E1C23]" />
+                <h3 className="font-archivo text-lg uppercase text-[#605246]">
+                  {editingPartnerId ? "Editar Socio a Consignación" : "Nuevo Cliente / Socio a Consignación"}
+                </h3>
+              </div>
+              <button onClick={() => setIsPartnerModalOpen(false)} className="text-[#849AAD]">
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePartner} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block uppercase font-bold mb-1">Nombre Comercial / Tienda *</label>
+                  <input
+                    required
+                    value={partnerForm.businessName}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, businessName: e.target.value })}
+                    placeholder="Ej. Boutique Western Monterrey"
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                  />
+                </div>
+                <div>
+                  <label className="block uppercase font-bold mb-1">Responsable / Contacto *</label>
+                  <input
+                    required
+                    value={partnerForm.contactName}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, contactName: e.target.value })}
+                    placeholder="Nombre completo"
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block uppercase font-bold mb-1">Teléfono / WhatsApp *</label>
+                  <input
+                    required
+                    value={partnerForm.phone}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, phone: e.target.value })}
+                    placeholder="477 123 4567"
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block uppercase font-bold mb-1">Correo Electrónico</label>
+                  <input
+                    type="email"
+                    value={partnerForm.email}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, email: e.target.value })}
+                    placeholder="tienda@correo.com"
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block uppercase font-bold mb-1">Ciudad</label>
+                  <input
+                    value={partnerForm.city}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, city: e.target.value })}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                  />
+                </div>
+                <div>
+                  <label className="block uppercase font-bold mb-1">Estado</label>
+                  <input
+                    value={partnerForm.state}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, state: e.target.value })}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                  />
+                </div>
+                <div>
+                  <label className="block uppercase font-bold mb-1">RFC (Opcional)</label>
+                  <input
+                    value={partnerForm.rfc}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, rfc: e.target.value.toUpperCase() })}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 font-mono uppercase"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block uppercase font-bold mb-1">Dirección de la Tienda</label>
+                <input
+                  value={partnerForm.address}
+                  onChange={(e) => setPartnerForm({ ...partnerForm, address: e.target.value })}
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block uppercase font-bold mb-1">Comisión / Descuento (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={80}
+                    value={partnerForm.commissionPercent}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, commissionPercent: e.target.value })}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block uppercase font-bold mb-1">Corte cada (días)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={partnerForm.settlementDays}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, settlementDays: e.target.value })}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block uppercase font-bold mb-1">Notas / Condiciones / Contrato</label>
+                <textarea
+                  rows={2}
+                  value={partnerForm.notes}
+                  onChange={(e) => setPartnerForm({ ...partnerForm, notes: e.target.value })}
+                  placeholder="Ej. Pagaré firmado, corte el día 15 de cada mes..."
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#B1C7D4]/40">
+                <button
+                  type="button"
+                  onClick={() => setIsPartnerModalOpen(false)}
+                  className="px-4 py-2 border border-[#B1C7D4] font-bold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-xs"
+                >
+                  {saving ? "Guardando..." : "Guardar Socio"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: NUEVA ENTREGA A CONSIGNACIÓN */}
+      {isDeliveryModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white border border-[#B1C7D4] w-full max-w-2xl p-6 space-y-5 shadow-2xl my-8">
+            <div className="flex justify-between items-center border-b border-[#B1C7D4]/40 pb-3">
+              <div>
+                <h3 className="font-archivo text-lg uppercase text-[#605246]">
+                  Nueva Entrega a Consignación
+                </h3>
+                <p className="text-[11px] text-[#849AAD]">
+                  Descuenta automáticamente del inventario y registra salida por <strong>Traspaso</strong> en el Kárdex.
+                </p>
+              </div>
+              <button onClick={() => setIsDeliveryModalOpen(false)} className="text-[#849AAD]">
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateDelivery} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block uppercase font-bold mb-1">Socio / Tienda *</label>
+                  <select
+                    value={deliveryForm.partnerId}
+                    onChange={(e) => {
+                      const p = partners.find((x) => x.id === e.target.value);
+                      setDeliveryForm((prev) => ({
+                        ...prev,
+                        partnerId: e.target.value,
+                        commissionPercent: p ? String(p.commissionPercent) : prev.commissionPercent,
+                      }));
+                    }}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                  >
+                    {partners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.businessName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block uppercase font-bold mb-1">Fecha de Corte</label>
+                  <input
+                    type="date"
+                    value={deliveryForm.dueDate}
+                    onChange={(e) => setDeliveryForm({ ...deliveryForm, dueDate: e.target.value })}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block uppercase font-bold mb-1">Comisión (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={80}
+                    value={deliveryForm.commissionPercent}
+                    onChange={(e) =>
+                      setDeliveryForm({ ...deliveryForm, commissionPercent: e.target.value })
+                    }
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Items rows */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="uppercase font-bold">Modelos y Tallas a Entregar</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeliveryForm((prev) => ({
+                        ...prev,
+                        items: [
+                          ...prev.items,
+                          {
+                            sku: products[0]?.sku || "",
+                            size: products[0]?.variants?.[0]?.size || "27 MX",
+                            qty: 1,
+                          },
+                        ],
+                      }))
+                    }
+                    className="px-2.5 py-1 bg-[#F4F7F9] border border-[#5E1C23] text-[#5E1C23] font-bold uppercase text-[10px]"
+                  >
+                    + Agregar Partida
+                  </button>
+                </div>
+
+                {deliveryForm.items.map((row, idx) => {
+                  const prodObj = products.find((p) => p.sku === row.sku);
+                  const sizes = prodObj?.variants?.length
+                    ? prodObj.variants.map((v) => v.size)
+                    : ["25 MX", "26 MX", "27 MX", "28 MX", "29 MX"];
+
+                  return (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-[#F8FAFB] p-2 border border-[#B1C7D4]/50">
+                      <select
+                        value={row.sku}
+                        onChange={(e) => {
+                          const nextSku = e.target.value;
+                          const nextP = products.find((p) => p.sku === nextSku);
+                          setDeliveryForm((prev) => ({
+                            ...prev,
+                            items: prev.items.map((it, i) =>
+                              i === idx
+                                ? { ...it, sku: nextSku, size: nextP?.variants?.[0]?.size || "27 MX" }
+                                : it
+                            ),
+                          }));
+                        }}
+                        className="col-span-6 bg-white border border-[#B1C7D4] p-2 text-[11px]"
+                      >
+                        {products.map((p) => (
+                          <option key={p.sku} value={p.sku}>
+                            {p.sku} — {p.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={row.size}
+                        onChange={(e) =>
+                          setDeliveryForm((prev) => ({
+                            ...prev,
+                            items: prev.items.map((it, i) =>
+                              i === idx ? { ...it, size: e.target.value } : it
+                            ),
+                          }))
+                        }
+                        className="col-span-3 bg-white border border-[#B1C7D4] p-2 font-mono text-[11px]"
+                      >
+                        {sizes.map((sz) => (
+                          <option key={sz} value={sz}>
+                            {sz}
+                          </option>
+                        ))}
+                      </select>
+
+                      <input
+                        type="number"
+                        min={1}
+                        value={row.qty}
+                        onChange={(e) =>
+                          setDeliveryForm((prev) => ({
+                            ...prev,
+                            items: prev.items.map((it, i) =>
+                              i === idx ? { ...it, qty: Math.max(1, Number(e.target.value) || 1) } : it
+                            ),
+                          }))
+                        }
+                        className="col-span-2 bg-white border border-[#B1C7D4] p-2 font-mono text-center font-bold"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeliveryForm((prev) => ({
+                            ...prev,
+                            items: prev.items.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        disabled={deliveryForm.items.length === 1}
+                        className="col-span-1 p-1.5 text-red-600 disabled:opacity-30"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label className="block uppercase font-bold mb-1">Observaciones de Entrega</label>
+                <input
+                  value={deliveryForm.notes}
+                  onChange={(e) => setDeliveryForm({ ...deliveryForm, notes: e.target.value })}
+                  placeholder="Ej. Entregado en caja original con cubrepolvos"
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#B1C7D4]/40">
+                <button
+                  type="button"
+                  onClick={() => setIsDeliveryModalOpen(false)}
+                  className="px-4 py-2 border border-[#B1C7D4] font-bold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-xs"
+                >
+                  {saving ? "Generando..." : "Generar Remisión y Descontar Stock"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -358,6 +358,48 @@ export interface KardexEntry {
   user: string;
 }
 
+export interface ConsignmentPartner {
+  id: string;
+  businessName: string;
+  contactName: string;
+  phone: string;
+  email: string;
+  address: string;
+  city: string;
+  state: string;
+  rfc?: string;
+  commissionPercent: number; // e.g., 20%
+  settlementDays: number;    // e.g., 30 days
+  status: "active" | "paused";
+  notes?: string;
+  createdAt: string;
+}
+
+export interface ConsignmentItem {
+  sku: string;
+  productName: string;
+  size: string;
+  unitPrice: number;
+  deliveredQty: number;
+  soldQty: number;
+  returnedQty: number;
+}
+
+export interface ConsignmentRecord {
+  id: string;
+  folio: string; // e.g., CON-2026-0001
+  partnerId: string;
+  partnerName: string;
+  deliveredAt: string;
+  dueDate: string;
+  status: "en_consignacion" | "parcial" | "liquidado" | "devuelto";
+  items: ConsignmentItem[];
+  commissionPercent: number;
+  amountPaid: number;
+  notes?: string;
+  createdBy: string;
+}
+
 export interface MercadoPagoConfigSettings {
   enabled: boolean;
   sandboxMode: boolean;

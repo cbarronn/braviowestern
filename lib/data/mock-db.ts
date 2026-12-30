@@ -23,6 +23,9 @@ import {
   InventoryRecord,
   KardexEntry,
   KardexMovementType,
+  ConsignmentPartner,
+  ConsignmentItem,
+  ConsignmentRecord,
   PaymentSettings,
   NewsletterSubscriber,
   NewsletterCampaignRecord
@@ -489,6 +492,9 @@ class MockDatabase {
   private newsletterCampaigns: NewsletterCampaignRecord[] = [];
   private kardexEntries: KardexEntry[] = [];
   private kardexSeq = 1;
+  private consignmentPartners: ConsignmentPartner[] = [];
+  private consignmentRecords: ConsignmentRecord[] = [];
+  private consignmentSeq = 1;
   private pageVisits: {
     visitId: string;
     visitorId: string;
@@ -685,6 +691,259 @@ class MockDatabase {
     this.siteTexts = { ...DEFAULT_SITE_TEXTS, updatedAt: new Date().toISOString() };
     this.addAudit("SITE_TEXTS_RESET", "Content", "site-texts", "Textos del sitio restaurados a los valores originales");
     return this.getSiteTexts();
+  }
+
+  // =========================================================
+  // CONSIGNMENT PARTNERS & DELIVERIES (LINKED TO KÁRDEX)
+  // =========================================================
+  getConsignmentPartners(): ConsignmentPartner[] {
+    return [...this.consignmentPartners];
+  }
+
+  createConsignmentPartner(
+    data: Omit<ConsignmentPartner, "id" | "createdAt">
+  ): ConsignmentPartner {
+    const partner: ConsignmentPartner = {
+      ...data,
+      id: `csp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      businessName: data.businessName.trim(),
+      contactName: data.contactName.trim(),
+      phone: data.phone.trim(),
+      email: (data.email || "").trim().toLowerCase(),
+      address: (data.address || "").trim(),
+      city: (data.city || "").trim(),
+      state: (data.state || "").trim(),
+      rfc: (data.rfc || "").trim().toUpperCase() || undefined,
+      commissionPercent: Math.max(0, Math.min(90, Number(data.commissionPercent) || 0)),
+      settlementDays: Math.max(1, Number(data.settlementDays) || 30),
+      status: data.status || "active",
+      createdAt: new Date().toISOString(),
+    };
+    this.consignmentPartners.unshift(partner);
+    this.addAudit(
+      "CONSIGNMENT_PARTNER_CREATE",
+      "ConsignmentPartner",
+      partner.id,
+      `Socio a consignación dado de alta: ${partner.businessName} (${partner.city})`
+    );
+    return partner;
+  }
+
+  updateConsignmentPartner(
+    id: string,
+    updates: Partial<ConsignmentPartner>
+  ): ConsignmentPartner | null {
+    const idx = this.consignmentPartners.findIndex((p) => p.id === id);
+    if (idx === -1) return null;
+    this.consignmentPartners[idx] = { ...this.consignmentPartners[idx], ...updates, id };
+    this.addAudit(
+      "CONSIGNMENT_PARTNER_UPDATE",
+      "ConsignmentPartner",
+      id,
+      `Socio a consignación actualizado: ${this.consignmentPartners[idx].businessName}`
+    );
+    return this.consignmentPartners[idx];
+  }
+
+  deleteConsignmentPartner(id: string): boolean {
+    const hasOpen = this.consignmentRecords.some(
+      (r) => r.partnerId === id && (r.status === "en_consignacion" || r.status === "parcial")
+    );
+    if (hasOpen) {
+      throw new Error("No puedes eliminar un socio que todavía tiene mercancía en consignación pendiente.");
+    }
+    const idx = this.consignmentPartners.findIndex((p) => p.id === id);
+    if (idx === -1) return false;
+    const removed = this.consignmentPartners[idx];
+    this.consignmentPartners.splice(idx, 1);
+    this.addAudit(
+      "CONSIGNMENT_PARTNER_DELETE",
+      "ConsignmentPartner",
+      id,
+      `Socio a consignación eliminado: ${removed.businessName}`
+    );
+    return true;
+  }
+
+  getConsignmentRecords(partnerId?: string): ConsignmentRecord[] {
+    if (!partnerId || partnerId === "all") return [...this.consignmentRecords];
+    return this.consignmentRecords.filter((r) => r.partnerId === partnerId);
+  }
+
+  private recomputeConsignmentStatus(rec: ConsignmentRecord) {
+    let totalDelivered = 0;
+    let totalSold = 0;
+    let totalReturned = 0;
+    for (const it of rec.items) {
+      totalDelivered += it.deliveredQty;
+      totalSold += it.soldQty;
+      totalReturned += it.returnedQty;
+    }
+    const pending = Math.max(0, totalDelivered - totalSold - totalReturned);
+    if (pending === 0) {
+      rec.status = totalSold > 0 ? "liquidado" : "devuelto";
+    } else if (totalSold > 0 || totalReturned > 0) {
+      rec.status = "parcial";
+    } else {
+      rec.status = "en_consignacion";
+    }
+  }
+
+  createConsignmentDelivery(params: {
+    partnerId: string;
+    dueDate?: string;
+    commissionPercent?: number;
+    notes?: string;
+    items: { sku: string; size: string; qty: number; unitPrice?: number }[];
+    createdBy: string;
+  }): ConsignmentRecord {
+    const partner = this.consignmentPartners.find((p) => p.id === params.partnerId);
+    if (!partner) {
+      throw new Error("Socio a consignación no encontrado.");
+    }
+    if (!Array.isArray(params.items) || params.items.length === 0) {
+      throw new Error("Agrega al menos un modelo y talla para entregar a consignación.");
+    }
+
+    const year = new Date().getFullYear();
+    const folio = `CON-${year}-${String(this.consignmentSeq++).padStart(4, "0")}`;
+    const now = new Date();
+    const defaultDue = new Date(now.getTime() + (partner.settlementDays || 30) * 86400000)
+      .toISOString()
+      .slice(0, 10);
+
+    const recordItems: ConsignmentItem[] = [];
+    for (const raw of params.items) {
+      const prod = this.products.find(
+        (p) => p.sku.toLowerCase() === raw.sku.toLowerCase() || p.id === raw.sku
+      );
+      if (!prod) {
+        throw new Error(`Producto ${raw.sku} no encontrado en catálogo.`);
+      }
+      const qty = Math.max(1, Math.floor(Number(raw.qty) || 1));
+      const unitPrice = raw.unitPrice !== undefined ? Number(raw.unitPrice) : prod.price;
+
+      recordItems.push({
+        sku: prod.sku,
+        productName: prod.name,
+        size: raw.size,
+        unitPrice,
+        deliveredQty: qty,
+        soldQty: 0,
+        returnedQty: 0,
+      });
+
+      // Automatically deduct from warehouse inventory and document in Kárdex (traspaso)
+      this.recordKardexMovement({
+        sku: prod.sku,
+        size: raw.size,
+        type: "traspaso",
+        quantity: qty,
+        reference: folio,
+        notes: `Entrega a consignación · Socio: ${partner.businessName}${params.notes ? ` · ${params.notes}` : ""}`,
+        user: params.createdBy,
+      });
+    }
+
+    const record: ConsignmentRecord = {
+      id: `con-${Date.now()}`,
+      folio,
+      partnerId: partner.id,
+      partnerName: partner.businessName,
+      deliveredAt: now.toISOString(),
+      dueDate: params.dueDate || defaultDue,
+      status: "en_consignacion",
+      items: recordItems,
+      commissionPercent:
+        params.commissionPercent !== undefined
+          ? Number(params.commissionPercent)
+          : partner.commissionPercent,
+      amountPaid: 0,
+      notes: (params.notes || "").trim() || undefined,
+      createdBy: params.createdBy,
+    };
+
+    this.consignmentRecords.unshift(record);
+    this.addAudit(
+      "CONSIGNMENT_DELIVERY",
+      "Consignment",
+      folio,
+      `Entrega a consignación ${folio} para ${partner.businessName} (${recordItems.reduce((a, i) => a + i.deliveredQty, 0)} pares)`
+    );
+    return record;
+  }
+
+  updateConsignmentItemProgress(params: {
+    recordId: string;
+    sku: string;
+    size: string;
+    action: "sell" | "return";
+    qty: number;
+    notes?: string;
+    user: string;
+  }): ConsignmentRecord | null {
+    const rec = this.consignmentRecords.find(
+      (r) => r.id === params.recordId || r.folio === params.recordId
+    );
+    if (!rec) return null;
+
+    const item = rec.items.find(
+      (i) => i.sku === params.sku && i.size === params.size
+    );
+    if (!item) {
+      throw new Error("Partida no encontrada en esta remisión.");
+    }
+
+    const pending = Math.max(0, item.deliveredQty - item.soldQty - item.returnedQty);
+    const cleanQty = Math.max(1, Math.floor(Number(params.qty) || 1));
+    if (cleanQty > pending) {
+      throw new Error(`Solo quedan ${pending} par(es) pendientes en esta talla.`);
+    }
+
+    if (params.action === "sell") {
+      item.soldQty += cleanQty;
+      this.addAudit(
+        "CONSIGNMENT_SALE",
+        "Consignment",
+        rec.folio,
+        `Venta reportada en consignación ${rec.folio} (${rec.partnerName}): ${cleanQty} par(es) ${item.sku} Talla ${item.size}`
+      );
+    } else {
+      item.returnedQty += cleanQty;
+      // Automatically re-enter stock into warehouse & log Kárdex devolucion!
+      this.recordKardexMovement({
+        sku: item.sku,
+        size: item.size,
+        type: "devolucion",
+        quantity: cleanQty,
+        reference: rec.folio,
+        notes: `Devolución de consignación · Socio: ${rec.partnerName}${params.notes ? ` · ${params.notes}` : ""}`,
+        user: params.user,
+      });
+    }
+
+    this.recomputeConsignmentStatus(rec);
+    return rec;
+  }
+
+  registerConsignmentPayment(
+    recordId: string,
+    amount: number,
+    notes?: string
+  ): ConsignmentRecord | null {
+    const rec = this.consignmentRecords.find(
+      (r) => r.id === recordId || r.folio === recordId
+    );
+    if (!rec) return null;
+    const clean = Math.max(0, Number(amount) || 0);
+    rec.amountPaid = Math.round((rec.amountPaid + clean) * 100) / 100;
+    this.addAudit(
+      "CONSIGNMENT_PAYMENT",
+      "Consignment",
+      rec.folio,
+      `Abono/liquidación de $${clean.toLocaleString("es-MX")} MXN registrado para ${rec.folio} (${rec.partnerName}). ${notes || ""}`
+    );
+    return rec;
   }
 
   // Intro Config
@@ -1881,6 +2140,9 @@ class MockDatabase {
     if (Array.isArray(snap.auditLogs)) this.auditLogs = snap.auditLogs;
     if (snap.paymentSettings) this.paymentSettings = snap.paymentSettings;
     if (snap.siteTexts) this.siteTexts = { ...DEFAULT_SITE_TEXTS, ...snap.siteTexts };
+    if (Array.isArray(snap.consignmentPartners)) this.consignmentPartners = snap.consignmentPartners;
+    if (Array.isArray(snap.consignmentRecords)) this.consignmentRecords = snap.consignmentRecords;
+    if (typeof snap.consignmentSeq === "number" && snap.consignmentSeq > 0) this.consignmentSeq = snap.consignmentSeq;
   }
 
   async hydrateFromCloud(): Promise<void> {
@@ -1910,6 +2172,9 @@ class MockDatabase {
       auditLogs: this.auditLogs,
       paymentSettings: this.paymentSettings,
       siteTexts: this.siteTexts,
+      consignmentPartners: this.consignmentPartners,
+      consignmentRecords: this.consignmentRecords,
+      consignmentSeq: this.consignmentSeq,
     };
   }
 
