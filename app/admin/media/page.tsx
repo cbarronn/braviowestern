@@ -117,6 +117,69 @@ export default function AdminMediaPage() {
     }
   };
 
+  const compressImageIfNeeded = async (file: File): Promise<File> => {
+    // Only compress raster images (PNG/JPG/WEBP); skip SVG and videos
+    if (
+      !file.type.startsWith("image/") ||
+      file.type === "image/svg+xml" ||
+      file.type === "image/gif" ||
+      file.size <= 220 * 1024
+    ) {
+      return file;
+    }
+
+    return new Promise((resolve) => {
+      const img = new Image();
+      const objectUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        try {
+          const MAX_DIM = 1600;
+          let { width, height } = img;
+          if (width > MAX_DIM || height > MAX_DIM) {
+            if (width >= height) {
+              height = Math.round((height * MAX_DIM) / width);
+              width = MAX_DIM;
+            } else {
+              width = Math.round((width * MAX_DIM) / height);
+              height = MAX_DIM;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            URL.revokeObjectURL(objectUrl);
+            resolve(file);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          canvas.toBlob(
+            (blob) => {
+              URL.revokeObjectURL(objectUrl);
+              if (!blob || blob.size >= file.size) {
+                resolve(file);
+                return;
+              }
+              const nextName = file.name.replace(/\.[^.]+$/, "") + ".webp";
+              resolve(new File([blob], nextName, { type: "image/webp" }));
+            },
+            "image/webp",
+            0.82
+          );
+        } catch {
+          URL.revokeObjectURL(objectUrl);
+          resolve(file);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      };
+      img.src = objectUrl;
+    });
+  };
+
   const handleDeviceFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setUploadError(null);
@@ -124,17 +187,20 @@ export default function AdminMediaPage() {
     setUploadProgress(25);
 
     try {
+      const rawFiles = Array.from(files);
+      const optimizedFiles = await Promise.all(rawFiles.map(compressImageIfNeeded));
+
       const formData = new FormData();
-      Array.from(files).forEach((f) => formData.append("files", f));
+      optimizedFiles.forEach((f) => formData.append("files", f));
 
       const res = await fetch("/api/admin/products/upload", {
         method: "POST",
         body: formData,
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok || !data.success || !data.urls?.length) {
-        setUploadError(data.error || "No se pudo subir el archivo desde tu equipo.");
+        setUploadError(data.error || `Error del servidor (${res.status}) al subir el archivo.`);
         return;
       }
 
@@ -144,17 +210,17 @@ export default function AdminMediaPage() {
       setExtraUploadedUrls(urls.slice(1));
 
       if (!newName.trim()) {
-        const cleanBase = files[0].name
+        const cleanBase = rawFiles[0].name
           .replace(/\.[^.]+$/, "")
           .replace(/[-_]+/g, " ")
           .trim();
         setNewName(cleanBase.charAt(0).toUpperCase() + cleanBase.slice(1));
       }
       if (!newAlt.trim()) {
-        const cleanBase = files[0].name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
+        const cleanBase = rawFiles[0].name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
         setNewAlt(cleanBase);
       }
-      if (files[0].type?.startsWith("video/")) {
+      if (rawFiles[0].type?.startsWith("video/")) {
         setNewCategory("video");
         setNewFolder("Videos");
       }
@@ -183,15 +249,15 @@ export default function AdminMediaPage() {
         const isVideo = lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.startsWith("data:video/");
         const ext = isVideo
           ? "mp4"
-          : lower.endsWith(".png")
+          : lower.endsWith(".png") || lower.startsWith("data:image/png")
           ? "png"
-          : lower.endsWith(".webp")
+          : lower.endsWith(".webp") || lower.startsWith("data:image/webp")
           ? "webp"
           : lower.endsWith(".svg")
           ? "svg"
           : "jpg";
 
-        await fetch("/api/admin/media", {
+        const saveRes = await fetch("/api/admin/media", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -200,7 +266,7 @@ export default function AdminMediaPage() {
             storagePath: u,
             fileType: ext,
             mimeType: isVideo ? "video/mp4" : `image/${ext === "jpg" ? "jpeg" : ext}`,
-            sizeBytes: 350000,
+            sizeBytes: 120000,
             virtualFolder: newFolder,
             category: newCategory,
             relatedSku: newSku.trim() || undefined,
@@ -210,6 +276,17 @@ export default function AdminMediaPage() {
             uploadedBy: "Admin Marketing",
           }),
         });
+
+        if (!saveRes.ok) {
+          const errData = await saveRes.json().catch(() => ({}));
+          setUploadError(
+            errData.error ||
+              (saveRes.status === 413
+                ? "La imagen excede el tamaño máximo permitido (4.5 MB). Intenta con una foto más ligera o conecta Vercel Blob."
+                : `No se pudo guardar en biblioteca (HTTP ${saveRes.status}).`)
+          );
+          return;
+        }
       }
 
       const savedFolder = newFolder;
