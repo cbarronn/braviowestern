@@ -10,6 +10,37 @@ function safeDecode(val: string | null): string {
   }
 }
 
+function parseUserAgent(uaRaw: string): { browser: string; os: string } {
+  const ua = uaRaw || "";
+  let browser = "Navegador";
+  if (/Edg\//i.test(ua)) browser = "Microsoft Edge";
+  else if (/OPR\/|Opera/i.test(ua)) browser = "Opera";
+  else if (/SamsungBrowser/i.test(ua)) browser = "Samsung Internet";
+  else if (/Firefox|FxiOS/i.test(ua)) browser = "Firefox";
+  else if (/CriOS|Chrome/i.test(ua)) browser = "Google Chrome";
+  else if (/Safari/i.test(ua)) browser = "Safari";
+
+  let os = "Desconocido";
+  if (/iPhone|iPad|iPod/i.test(ua)) os = "iOS";
+  else if (/Android/i.test(ua)) os = "Android";
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = "macOS";
+  else if (/Windows/i.test(ua)) os = "Windows";
+  else if (/Linux/i.test(ua)) os = "Linux";
+
+  return { browser, os };
+}
+
+function extractClientIp(req: NextRequest): string {
+  const xff = req.headers.get("x-forwarded-for");
+  if (xff) {
+    const first = xff.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  return "127.0.0.1";
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
@@ -17,15 +48,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false }, { status: 400 });
     }
 
+    // Hydrate latest snapshot before mutating so serverless instances stay in sync
+    await db.refreshFromStorage();
+
     if (body.event === "duration") {
       if (body.visitId && typeof body.durationSeconds === "number") {
         db.updateVisitDuration(String(body.visitId), Number(body.durationSeconds));
+        await db.flushPersist();
       }
       return NextResponse.json({ ok: true });
     }
 
     if (body.event === "pageview") {
-      // Read real geolocation from Vercel Edge/Serverless headers (available automatically in production)
+      const ip = extractClientIp(req);
+      const { browser, os } = parseUserAgent(req.headers.get("user-agent") || "");
+
       const country = (req.headers.get("x-vercel-ip-country") || "MX").toUpperCase();
       const region = safeDecode(req.headers.get("x-vercel-ip-country-region"));
       const city = safeDecode(req.headers.get("x-vercel-ip-city"));
@@ -40,17 +77,24 @@ export async function POST(req: NextRequest) {
           body.device === "mobile" || body.device === "tablet"
             ? body.device
             : "desktop",
+        ip,
+        browser,
+        os,
         country,
         region,
         city,
         searchQuery: body.searchQuery ? String(body.searchQuery).trim() : undefined,
       });
 
+      // Await persistence immediately so Vercel Serverless doesn't freeze before saving
+      await db.flushPersist();
+
       return NextResponse.json({ ok: true });
     }
 
     return NextResponse.json({ ok: true });
-  } catch {
+  } catch (err) {
+    console.error("Analytics track error:", err);
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 }

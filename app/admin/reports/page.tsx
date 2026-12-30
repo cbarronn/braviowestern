@@ -22,7 +22,8 @@ import {
   MapPin,
   ArrowUpRight,
   FileText,
-  CheckCircle2
+  CheckCircle2,
+  RefreshCw,
 } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
 
@@ -32,15 +33,24 @@ export default function AdminReportsPage() {
   const [data, setData] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<TabType>("ejecutivo");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    fetch("/api/admin/reports")
+  const loadReports = (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    fetch(`/api/admin/reports?t=${Date.now()}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((res) => {
         if (res.reports) setData(res.reports);
       })
       .catch(console.error)
-      .finally(() => setLoading(false));
+      .finally(() => {
+        setLoading(false);
+        setRefreshing(false);
+      });
+  };
+
+  useEffect(() => {
+    loadReports(false);
   }, []);
 
   const handleExportCSV = () => {
@@ -111,6 +121,14 @@ export default function AdminReportsPage() {
         </div>
 
         <div className="flex items-center gap-3 flex-wrap">
+          <button
+            onClick={() => loadReports(true)}
+            disabled={refreshing}
+            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-[#B1C7D4] hover:bg-[#F8FAFB] text-xs font-sans tracking-wider uppercase text-[#605246] transition-colors rounded-sm shadow-xs font-bold"
+          >
+            <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />{" "}
+            {refreshing ? "Actualizando..." : "Refrescar en Vivo"}
+          </button>
           <button
             onClick={handlePrint}
             className="flex items-center gap-2 px-4 py-2.5 bg-white border border-[#B1C7D4] hover:bg-[#F8FAFB] text-xs font-sans tracking-wider uppercase text-[#605246] transition-colors rounded-sm shadow-xs font-bold"
@@ -440,7 +458,7 @@ export default function AdminReportsPage() {
               <span className="font-mono font-bold text-xl text-[#605246] block mt-1">
                 {trafficAnalytics.uniqueVisitors.toLocaleString("es-MX")}
               </span>
-              <span className="text-[10px] text-emerald-600 mt-1 block font-bold">+16.2% usuarios nuevos</span>
+              <span className="text-[10px] text-[#849AAD] mt-1 block">Medición en vivo (excluye /admin)</span>
             </div>
 
             <div className="p-4 bg-[#F8FAFB] border border-[#B1C7D4]/40 rounded">
@@ -448,7 +466,7 @@ export default function AdminReportsPage() {
               <span className="font-mono font-bold text-xl text-[#605246] block mt-1">
                 {trafficAnalytics.avgDuration}
               </span>
-              <span className="text-[10px] text-[#849AAD] mt-1 block">Alta interacción con galería y video</span>
+              <span className="text-[10px] text-[#849AAD] mt-1 block">Permanencia real medida al navegar</span>
             </div>
 
             <div className="p-4 bg-[#F8FAFB] border border-[#B1C7D4]/40 rounded">
@@ -456,7 +474,96 @@ export default function AdminReportsPage() {
               <span className="font-mono font-bold text-xl text-[#605246] block mt-1">
                 {trafficAnalytics.bounceRate}
               </span>
-              <span className="text-[10px] text-emerald-600 mt-1 block font-bold">Saludable (por debajo de 40%)</span>
+              <span className="text-[10px] text-[#849AAD] mt-1 block">Sesiones de 1 sola página</span>
+            </div>
+          </div>
+
+          {/* Live Detailed Visitor Log (Hora, IP, Ciudad, Navegador, SO, Página, Permanencia) */}
+          <div className="space-y-3 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-sm text-[#605246] uppercase">
+                Bitácora de Visitas en Tiempo Real ({(trafficAnalytics.recentVisits || []).length})
+              </h3>
+              <span
+                className={`text-[10px] font-bold uppercase px-2.5 py-0.5 border rounded-sm ${
+                  trafficAnalytics.storageMode === "vercel_blob"
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                    : "bg-amber-50 text-amber-800 border-amber-300"
+                }`}
+              >
+                {trafficAnalytics.storageMode === "vercel_blob"
+                  ? "Almacenamiento Cloud Activo (Vercel Blob)"
+                  : "Modo Local / Contenedor (Conecta Vercel Blob para persistencia total)"}
+              </span>
+            </div>
+
+            <div className="border border-[#B1C7D4]/50 rounded overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#FAFBFB] border-b border-[#B1C7D4]/50 text-[#849AAD] uppercase text-[10px]">
+                  <tr>
+                    <th className="p-3 font-bold">Fecha / Hora</th>
+                    <th className="p-3 font-bold">IP</th>
+                    <th className="p-3 font-bold">Ciudad / País</th>
+                    <th className="p-3 font-bold">Navegador / SO</th>
+                    <th className="p-3 font-bold">Página</th>
+                    <th className="p-3 font-bold text-right">Permanencia</th>
+                    <th className="p-3 font-bold">Origen</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#B1C7D4]/30">
+                  {(trafficAnalytics.recentVisits || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-xs text-[#849AAD]">
+                        Aún no hay visitas registradas. Entra a la tienda pública (fuera de /admin) y pulsa <strong>Refrescar en Vivo</strong>.
+                      </td>
+                    </tr>
+                  ) : (
+                    (trafficAnalytics.recentVisits || []).map((v: any) => {
+                      const loc =
+                        [v.city, v.region, v.country].filter(Boolean).join(", ") || "MX";
+                      const mins = Math.floor((v.durationSeconds || 0) / 60);
+                      const secs = (v.durationSeconds || 0) % 60;
+                      const durStr =
+                        v.durationSeconds > 0
+                          ? mins > 0
+                            ? `${mins}m ${secs}s`
+                            : `${secs}s`
+                          : "En sitio";
+                      return (
+                        <tr key={v.visitId} className="hover:bg-[#F8FAFB]">
+                          <td className="p-2.5 font-mono text-[11px] whitespace-nowrap">
+                            {new Date(v.timestamp).toLocaleString("es-MX", {
+                              dateStyle: "short",
+                              timeStyle: "medium",
+                            })}
+                          </td>
+                          <td className="p-2.5 font-mono text-[11px] font-bold text-[#5E1C23] whitespace-nowrap">
+                            {v.ip}
+                          </td>
+                          <td className="p-2.5 text-[11px] font-bold text-[#605246] whitespace-nowrap">
+                            {loc}
+                          </td>
+                          <td className="p-2.5 text-[11px] whitespace-nowrap">
+                            <span className="font-bold text-[#605246]">{v.browser}</span>
+                            <span className="text-[#849AAD] block text-[10px]">
+                              {v.os} · {v.device}
+                            </span>
+                          </td>
+                          <td className="p-2.5 font-mono text-[11px] text-[#605246]">
+                            {v.path}
+                          </td>
+                          <td className="p-2.5 text-right font-mono text-[11px] font-bold text-emerald-700 whitespace-nowrap">
+                            {durStr}
+                          </td>
+                          <td className="p-2.5 text-[11px] text-[#849AAD] whitespace-nowrap">
+                            {v.referrer}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 

@@ -3,7 +3,8 @@ import fsp from "fs/promises";
 import path from "path";
 import { put, list } from "@vercel/blob";
 
-const LOCAL_STATE_PATH = path.join(process.cwd(), ".data", "bravio-state.json");
+const PROJECT_STATE_PATH = path.join(process.cwd(), ".data", "bravio-state.json");
+const TMP_STATE_PATH = path.join("/tmp", "bravio-state.json");
 const BLOB_STATE_KEY = "state/bravio-db.json";
 
 export interface PersistedDbSnapshot {
@@ -29,15 +30,17 @@ export interface PersistedDbSnapshot {
 }
 
 export function loadLocalSnapshotSync(): PersistedDbSnapshot | null {
-  try {
-    if (!fs.existsSync(LOCAL_STATE_PATH)) return null;
-    const raw = fs.readFileSync(LOCAL_STATE_PATH, "utf-8");
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") return parsed as PersistedDbSnapshot;
-    return null;
-  } catch {
-    return null;
+  for (const candidate of [PROJECT_STATE_PATH, TMP_STATE_PATH]) {
+    try {
+      if (!fs.existsSync(candidate)) continue;
+      const raw = fs.readFileSync(candidate, "utf-8");
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") return parsed as PersistedDbSnapshot;
+    } catch {
+      // try next path
+    }
   }
+  return null;
 }
 
 export async function loadCloudSnapshot(): Promise<PersistedDbSnapshot | null> {
@@ -47,7 +50,7 @@ export async function loadCloudSnapshot(): Promise<PersistedDbSnapshot | null> {
     const match = blobs.find((b) => b.pathname === BLOB_STATE_KEY) || blobs[0];
     if (!match?.url) return null;
 
-    const res = await fetch(match.url, { cache: "no-store" });
+    const res = await fetch(`${match.url}?t=${Date.now()}`, { cache: "no-store" });
     if (!res.ok) return null;
     const parsed = await res.json();
     return parsed as PersistedDbSnapshot;
@@ -74,11 +77,19 @@ export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<vo
     }
   }
 
-  // 2. Local / self-hosted disk persistence
+  // 2. Local project disk persistence (local dev / self-hosted)
   try {
-    await fsp.mkdir(path.dirname(LOCAL_STATE_PATH), { recursive: true });
-    await fsp.writeFile(LOCAL_STATE_PATH, payload, "utf-8");
+    await fsp.mkdir(path.dirname(PROJECT_STATE_PATH), { recursive: true });
+    await fsp.writeFile(PROJECT_STATE_PATH, payload, "utf-8");
+    return;
   } catch {
-    // Ignore read-only serverless filesystem when BLOB_READ_WRITE_TOKEN is not yet configured
+    // Read-only filesystem in Vercel serverless -> fall back to /tmp
+  }
+
+  // 3. Serverless /tmp fallback (persists across warm invocations in same container)
+  try {
+    await fsp.writeFile(TMP_STATE_PATH, payload, "utf-8");
+  } catch {
+    // ignore
   }
 }

@@ -502,6 +502,9 @@ class MockDatabase {
     path: string;
     referrer: string;
     device: "mobile" | "tablet" | "desktop";
+    ip: string;
+    browser: string;
+    os: string;
     country: string;
     region: string;
     city: string;
@@ -517,6 +520,9 @@ class MockDatabase {
     path: string;
     referrer: string;
     device: "mobile" | "tablet" | "desktop";
+    ip?: string;
+    browser?: string;
+    os?: string;
     country: string;
     region: string;
     city: string;
@@ -524,6 +530,9 @@ class MockDatabase {
   }): void {
     this.pageVisits.unshift({
       ...data,
+      ip: data.ip || "Desconocida",
+      browser: data.browser || "Navegador",
+      os: data.os || "Desconocido",
       durationSeconds: 0,
       timestamp: new Date().toISOString(),
     });
@@ -1967,12 +1976,27 @@ class MockDatabase {
           pageViews,
           avgDuration,
           bounceRate: `${bounceRateNum.toFixed(1)}%`,
+          storageMode: process.env.BLOB_READ_WRITE_TOKEN ? "vercel_blob" : "container_local",
           deviceDistribution: [
             { device: "Móvil (Smartphones)", percentage: pct(devCounts.mobile) },
             { device: "Computadora de Escritorio", percentage: pct(devCounts.desktop) },
             { device: "Tabletas", percentage: pct(devCounts.tablet) },
           ],
           topPages,
+          recentVisits: visits.slice(0, 100).map((v) => ({
+            visitId: v.visitId,
+            timestamp: v.timestamp,
+            ip: v.ip || "—",
+            city: v.city || "",
+            region: v.region || "",
+            country: v.country || "MX",
+            browser: v.browser || "Navegador",
+            os: v.os || "—",
+            device: v.device,
+            path: v.path,
+            referrer: v.referrer || "Directo",
+            durationSeconds: v.durationSeconds || 0,
+          })),
         };
       })(),
       geographicOrigins: (() => {
@@ -2152,6 +2176,28 @@ class MockDatabase {
     if (cloud) {
       this.applySnapshot(cloud);
     }
+  }
+
+  async refreshFromStorage(): Promise<void> {
+    if (process.env.BLOB_READ_WRITE_TOKEN) {
+      const cloud = await loadCloudSnapshot();
+      if (cloud) {
+        this.applySnapshot(cloud);
+        return;
+      }
+    }
+    const local = loadLocalSnapshotSync();
+    if (local) {
+      this.applySnapshot(local);
+    }
+  }
+
+  async flushPersist(): Promise<void> {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    await persistSnapshot(this.buildSnapshot());
   }
 
   private buildSnapshot(): PersistedDbSnapshot {
