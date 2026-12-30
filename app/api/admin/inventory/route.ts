@@ -3,8 +3,11 @@ import { db } from "@/lib/data/mock-db";
 import { getAdminSession } from "@/lib/auth/admin-auth";
 import { KardexMovementType } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const { searchParams } = new URL(req.url);
     const sku = searchParams.get("sku") || undefined;
     const type = searchParams.get("type") || undefined;
@@ -21,6 +24,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const session = await getAdminSession();
     const operator = session?.name || session?.email || "Administrador";
 
@@ -64,6 +68,7 @@ export async function POST(req: NextRequest) {
       if (!updated) {
         return NextResponse.json({ error: "Producto no encontrado." }, { status: 404 });
       }
+      await db.flushPersist();
       return NextResponse.json({ success: true, product: updated });
     }
 
@@ -87,6 +92,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Producto no encontrado." }, { status: 404 });
     }
 
+    await db.flushPersist();
     return NextResponse.json({ success: true, entry });
   } catch (error: any) {
     return NextResponse.json(

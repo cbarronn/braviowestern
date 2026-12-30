@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/data/mock-db";
 import { getAdminSession } from "@/lib/auth/admin-auth";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const { searchParams } = new URL(req.url);
     const partnerId = searchParams.get("partnerId") || undefined;
 
@@ -27,6 +30,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const session = await getAdminSession();
     const operator = session?.name || session?.email || "Administrador";
 
@@ -56,6 +60,7 @@ export async function POST(req: NextRequest) {
         notes: body.notes || "",
       });
 
+      await db.flushPersist();
       return NextResponse.json({ success: true, partner }, { status: 201 });
     }
 
@@ -97,6 +102,7 @@ export async function POST(req: NextRequest) {
         items: body.items,
         createdBy: operator,
       });
+      await db.flushPersist();
       return NextResponse.json({ success: true, record }, { status: 201 });
     }
 
@@ -111,6 +117,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const session = await getAdminSession();
     const operator = session?.name || session?.email || "Administrador";
 
@@ -122,6 +129,7 @@ export async function PATCH(req: NextRequest) {
       if (!updated) {
         return NextResponse.json({ error: "Socio no encontrado." }, { status: 404 });
       }
+      await db.flushPersist();
       return NextResponse.json({ success: true, partner: updated });
     }
 
@@ -138,6 +146,7 @@ export async function PATCH(req: NextRequest) {
       if (!updated) {
         return NextResponse.json({ error: "Remisión no encontrada." }, { status: 404 });
       }
+      await db.flushPersist();
       return NextResponse.json({ success: true, record: updated });
     }
 
@@ -150,6 +159,7 @@ export async function PATCH(req: NextRequest) {
       if (!updated) {
         return NextResponse.json({ error: "Remisión no encontrada." }, { status: 404 });
       }
+      await db.flushPersist();
       return NextResponse.json({ success: true, record: updated });
     }
 
@@ -164,12 +174,14 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
     if (!id) {
       return NextResponse.json({ error: "ID requerido." }, { status: 400 });
     }
     db.deleteConsignmentPartner(id);
+    await db.flushPersist();
     return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json(

@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/data/mock-db";
 import { sendEmail } from "@/lib/email/send";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
+  await db.refreshFromStorage(true);
   const orders = db.getOrders();
   return NextResponse.json({ success: true, orders });
 }
 
 export async function PATCH(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const body = await req.json();
     const { orderId, status, carrier, trackingNumber, notifyCustomer = true } = body;
 
@@ -22,6 +26,7 @@ export async function PATCH(req: NextRequest) {
     if (!order) {
       return NextResponse.json({ error: "Pedido no encontrado." }, { status: 404 });
     }
+    await db.flushPersist();
 
     let emailSent = false;
 

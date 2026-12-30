@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/data/mock-db";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const body = await req.json();
     const { scope, ids, gender, collectionId, mode, value, saveCompareAt, rounding } = body;
 
@@ -24,6 +27,7 @@ export async function POST(req: NextRequest) {
       rounding: rounding || "none",
     });
 
+    await db.flushPersist();
     return NextResponse.json({
       success: true,
       updatedCount: result.updatedCount,

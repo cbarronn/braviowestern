@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/data/mock-db";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
+    await db.refreshFromStorage();
     const texts = db.getSiteTexts();
     return NextResponse.json(
       { success: true, texts },
       {
         headers: {
-          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
+          "Cache-Control": "no-store",
         },
       }
     );

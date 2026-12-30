@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/data/mock-db";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
+    await db.refreshFromStorage(true);
     const settings = db.getPaymentSettings();
     return NextResponse.json({ success: true, settings });
   } catch (error: any) {
@@ -15,6 +18,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const body = await req.json();
     const { mercadopago, spei, updatedBy } = body;
 
@@ -22,6 +26,7 @@ export async function POST(req: NextRequest) {
       { mercadopago, spei },
       updatedBy || "cbarron@ti-boot.com"
     );
+    await db.flushPersist();
 
     return NextResponse.json({
       success: true,
