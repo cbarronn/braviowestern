@@ -57,6 +57,7 @@ export async function GET(req: NextRequest) {
       trafficAnalytics: reports.trafficAnalytics,
       geographicOrigins: reports.geographicOrigins,
       searchQueries: reports.searchQueries,
+      productInterest: reports.productInterest,
     });
   } catch (err) {
     console.error("Analytics read error:", err);
@@ -77,6 +78,26 @@ export async function POST(req: NextRequest) {
     if (body.event === "duration") {
       if (body.visitId && typeof body.durationSeconds === "number") {
         db.updateVisitDuration(String(body.visitId), Number(body.durationSeconds));
+        await db.flushPersist();
+      }
+      return NextResponse.json({ ok: true });
+    }
+
+    if (body.event === "product_interaction") {
+      if (body.sku && body.action) {
+        db.recordProductInteraction({
+          action:
+            body.action === "buy_now"
+              ? "buy_now"
+              : body.action === "size_select"
+              ? "size_select"
+              : "add_to_cart",
+          sku: String(body.sku),
+          productName: String(body.productName || body.sku),
+          size: body.size ? String(body.size) : undefined,
+          price: body.price !== undefined ? Number(body.price) : undefined,
+          visitorId: body.visitorId ? String(body.visitorId) : undefined,
+        });
         await db.flushPersist();
       }
       return NextResponse.json({ ok: true });

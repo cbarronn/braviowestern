@@ -58,8 +58,29 @@ export default function ProductDetailPage() {
 
   const { addToCart } = useCommerceStore();
 
+  const trackProductEvent = (action: "add_to_cart" | "size_select" | "buy_now", sizeVal?: string) => {
+    try {
+      const visitorId = window.localStorage.getItem("bravio_vid") || undefined;
+      fetch("/api/analytics/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event: "product_interaction",
+          action,
+          sku: product.sku,
+          productName: product.name,
+          size: sizeVal || selectedSize,
+          price: product.price,
+          visitorId,
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
+  };
+
   const handleAddToCart = () => {
     if (isOutOfStock) return;
+    trackProductEvent("add_to_cart", selectedSize);
     addToCart({
       productId: product.id,
       sku: product.sku,
@@ -74,6 +95,7 @@ export default function ProductDetailPage() {
 
   const handleBuyNow = () => {
     if (isOutOfStock) return;
+    trackProductEvent("buy_now", selectedSize);
     addToCart({
       productId: product.id,
       sku: product.sku,
@@ -165,7 +187,12 @@ export default function ProductDetailPage() {
                     key={v.size}
                     type="button"
                     disabled={soldOut}
-                    onClick={() => !soldOut && setSelectedSize(v.size)}
+                    onClick={() => {
+                      if (!soldOut) {
+                        setSelectedSize(v.size);
+                        trackProductEvent("size_select", v.size);
+                      }
+                    }}
                     className={`py-3 px-2 text-center transition-all border ${
                       soldOut
                         ? "bg-[#F4F7F9] text-[#849AAD]/60 border-[#B1C7D4]/40 cursor-not-allowed line-through"

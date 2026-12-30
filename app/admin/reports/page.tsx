@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
 
-type TabType = "ejecutivo" | "semanal" | "trafico" | "geografia" | "busquedas" | "consejo";
+type TabType = "ejecutivo" | "semanal" | "trafico" | "intereses" | "geografia" | "busquedas" | "consejo";
 
 export default function AdminReportsPage() {
   const [data, setData] = useState<any>(null);
@@ -51,6 +51,7 @@ export default function AdminReportsPage() {
             if (liveTraffic.trafficAnalytics) merged.trafficAnalytics = liveTraffic.trafficAnalytics;
             if (liveTraffic.geographicOrigins) merged.geographicOrigins = liveTraffic.geographicOrigins;
             if (liveTraffic.searchQueries) merged.searchQueries = liveTraffic.searchQueries;
+            if (liveTraffic.productInterest) merged.productInterest = liveTraffic.productInterest;
           }
           setData(merged);
         }
@@ -88,6 +89,20 @@ export default function AdminReportsPage() {
       ["--- TOP PRODUCTOS VENDIDOS ---"],
       ["SKU", "Modelo", "Piel", "Pares Vendidos", "Ingresos Totales MXN"],
       ...data.topProducts.map((p: any) => [p.sku, p.name, p.leather, p.unitsSold, p.revenue]),
+      [""],
+      ["--- INTERES POR PRODUCTO (VISTAS, CARRITO, TALLAS) ---"],
+      ["SKU", "Modelo", "Piel", "Vistas", "Tiempo Prom (s)", "Agregados Carrito", "Intencion %", "Tallas Mas Buscadas", "Vendidos"],
+      ...(data.productInterest?.ranking || []).map((p: any) => [
+        p.sku,
+        p.name,
+        p.leatherType,
+        p.views,
+        p.avgDurationSec,
+        p.addToCarts,
+        `${p.intentRate}%`,
+        (p.topSizes || []).join(" / "),
+        p.unitsSold,
+      ]),
     ];
 
     const csvContent = "data:text/csv;charset=utf-8," + rows.map((e) => e.join(",")).join("\n");
@@ -112,7 +127,7 @@ export default function AdminReportsPage() {
     );
   }
 
-  const { kpis, weeklySales, trafficAnalytics, geographicOrigins, searchQueries, executiveSummary } = data;
+  const { kpis, weeklySales, trafficAnalytics, geographicOrigins, searchQueries, executiveSummary, productInterest } = data;
 
   return (
     <div className="p-4 sm:p-8 lg:p-10 space-y-8 max-w-7xl mx-auto font-sans print:p-0 print:max-w-full">
@@ -188,6 +203,16 @@ export default function AdminReportsPage() {
           }`}
         >
           <Eye size={14} /> Tráfico & Consultas Web
+        </button>
+        <button
+          onClick={() => setActiveTab("intereses")}
+          className={`px-4 py-2.5 font-bold uppercase tracking-wider transition-colors border-b-2 whitespace-nowrap flex items-center gap-2 ${
+            activeTab === "intereses"
+              ? "border-[#5E1C23] text-[#5E1C23] bg-[#5E1C23]/5"
+              : "border-transparent text-[#849AAD] hover:text-[#605246]"
+          }`}
+        >
+          <Sparkles size={14} /> Interés por Producto
         </button>
         <button
           onClick={() => setActiveTab("geografia")}
@@ -622,6 +647,161 @@ export default function AdminReportsPage() {
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* TAB 3B: INTERÉS POR PRODUCTO (QUÉ MODELOS DESEAN MÁS) */}
+      {(activeTab === "ejecutivo" || activeTab === "intereses") && (
+        <div className="bg-white border border-[#B1C7D4]/60 rounded-sm shadow-xs p-6 sm:p-8 space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#B1C7D4]/40 pb-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <Sparkles size={16} className="text-[#5E1C23]" />
+                <h2 className="font-display text-base sm:text-lg text-[#605246] uppercase">
+                  Interés por Producto · Modelos Más Deseados
+                </h2>
+              </div>
+              <p className="text-xs text-[#849AAD] mt-0.5">
+                Ranking real basado en vistas a cada bota, tiempo de permanencia, tallas consultadas y agregados al carrito.
+              </p>
+            </div>
+            <div className="flex items-center gap-4 text-xs font-mono">
+              <span className="text-[#605246]">
+                <strong>{(productInterest?.totalProductViews || 0).toLocaleString("es-MX")}</strong> vistas a productos
+              </span>
+              <span className="text-[#849AAD]">|</span>
+              <span className="text-[#5E1C23]">
+                <strong>{(productInterest?.totalAddToCarts || 0).toLocaleString("es-MX")}</strong> agreg. al carrito
+              </span>
+            </div>
+          </div>
+
+          {(productInterest?.ranking || []).length === 0 ? (
+            <div className="p-8 text-center text-xs text-[#849AAD] bg-[#F8FAFB] border border-dashed border-[#B1C7D4]">
+              Aún no hay interacciones registradas en fichas de producto. Cuando un cliente abra una bota (`/producto/...`), elija talla o la agregue al carrito, aparecerá aquí el ranking real.
+            </div>
+          ) : (
+            <>
+              {/* Top 3 Most Desired Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {(productInterest.ranking || []).slice(0, 3).map((item: any, idx: number) => (
+                  <div
+                    key={item.sku}
+                    className="p-4 bg-[#F8FAFB] border border-[#B1C7D4]/60 rounded-sm flex items-center gap-3.5"
+                  >
+                    <div className="relative w-16 h-20 bg-white border border-[#B1C7D4]/40 flex-shrink-0 p-1">
+                      <span className="absolute -top-2 -left-2 w-5 h-5 rounded-full bg-[#5E1C23] text-white text-[10px] font-bold flex items-center justify-center shadow">
+                        #{idx + 1}
+                      </span>
+                      <img src={item.image} alt={item.name} className="w-full h-full object-contain" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <span className="font-mono text-[10px] font-bold text-[#5E1C23] block">
+                        {item.sku}
+                      </span>
+                      <h4 className="font-display text-xs uppercase text-[#605246] truncate">
+                        {item.name}
+                      </h4>
+                      <div className="flex flex-wrap gap-2 text-[10px] font-mono">
+                        <span className="px-1.5 py-0.5 bg-white border border-[#B1C7D4]/60">
+                          <strong>{item.views}</strong> vistas
+                        </span>
+                        <span className="px-1.5 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800">
+                          <strong>{item.addToCarts}</strong> carrito
+                        </span>
+                        <span className="px-1.5 py-0.5 bg-white border border-[#B1C7D4]/60">
+                          {item.avgDurationSec}s prom.
+                        </span>
+                      </div>
+                      {item.topSizes?.length > 0 && (
+                        <span className="block text-[10px] text-[#849AAD]">
+                          Tallas: <strong className="text-[#605246]">{item.topSizes.join(", ")}</strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Full Ranking Table */}
+              <div className="border border-[#B1C7D4]/50 rounded overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#FAFBFB] border-b border-[#B1C7D4]/50 text-[#849AAD] uppercase text-[10px]">
+                    <tr>
+                      <th className="p-3 font-bold">#</th>
+                      <th className="p-3 font-bold">Modelo / SKU</th>
+                      <th className="p-3 font-bold">Piel</th>
+                      <th className="p-3 font-bold text-center">Vistas</th>
+                      <th className="p-3 font-bold text-center">Tiempo Prom.</th>
+                      <th className="p-3 font-bold text-center">Carrito</th>
+                      <th className="p-3 font-bold">Tallas Consultadas</th>
+                      <th className="p-3 font-bold text-center">Intención</th>
+                      <th className="p-3 font-bold text-center">Ventas</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#B1C7D4]/30">
+                    {(productInterest.ranking || []).map((item: any, idx: number) => (
+                      <tr key={item.sku} className="hover:bg-[#F8FAFB]">
+                        <td className="p-3 font-mono font-bold text-[#5E1C23]">#{idx + 1}</td>
+                        <td className="p-3">
+                          <span className="font-bold text-[#605246] block">{item.name}</span>
+                          <span className="font-mono text-[10px] text-[#849AAD]">
+                            {item.sku} · ${item.price?.toLocaleString("es-MX")}
+                          </span>
+                        </td>
+                        <td className="p-3 text-[11px] text-[#849AAD]">{item.leatherType}</td>
+                        <td className="p-3 text-center font-mono font-bold text-[#605246]">
+                          {item.views}
+                        </td>
+                        <td className="p-3 text-center font-mono text-[#605246]">
+                          {item.avgDurationSec > 0 ? `${item.avgDurationSec}s` : "—"}
+                        </td>
+                        <td className="p-3 text-center font-mono font-bold text-emerald-700">
+                          {item.addToCarts}
+                        </td>
+                        <td className="p-3 font-mono text-[11px] text-[#605246]">
+                          {item.topSizes?.length > 0 ? item.topSizes.join(", ") : "—"}
+                        </td>
+                        <td className="p-3 text-center">
+                          <span className="px-2 py-0.5 bg-[#5E1C23]/10 text-[#5E1C23] font-mono font-bold text-[10px] rounded-sm">
+                            {item.intentRate}%
+                          </span>
+                        </td>
+                        <td className="p-3 text-center font-mono font-bold text-[#605246]">
+                          {item.unitsSold}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Interest by Leather Type */}
+              {(productInterest.byLeather || []).length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <h3 className="font-display text-xs uppercase text-[#605246]">
+                    Preferencia por Tipo de Piel (Vistas)
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {productInterest.byLeather.map((l: any) => (
+                      <div key={l.leather} className="p-3 bg-[#F8FAFB] border border-[#B1C7D4]/50 space-y-1.5">
+                        <div className="flex justify-between text-[11px]">
+                          <span className="font-bold text-[#605246] truncate">{l.leather}</span>
+                          <span className="font-mono font-bold text-[#5E1C23]">{l.share}%</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-[#E5EBF1] overflow-hidden">
+                          <div className="h-full bg-[#5E1C23]" style={{ width: `${l.share}%` }} />
+                        </div>
+                        <span className="text-[10px] text-[#849AAD] block">
+                          {l.views} vistas · {l.addToCarts} agregados al carrito
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 

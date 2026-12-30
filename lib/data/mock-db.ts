@@ -513,6 +513,35 @@ class MockDatabase {
     searchQuery?: string;
     timestamp: string;
   }[] = [];
+  private productInteractions: {
+    id: string;
+    action: "add_to_cart" | "size_select" | "buy_now";
+    sku: string;
+    productName: string;
+    size?: string;
+    price?: number;
+    visitorId?: string;
+    timestamp: string;
+  }[] = [];
+
+  recordProductInteraction(data: {
+    action: "add_to_cart" | "size_select" | "buy_now";
+    sku: string;
+    productName: string;
+    size?: string;
+    price?: number;
+    visitorId?: string;
+  }): void {
+    this.productInteractions.unshift({
+      id: `pi-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      ...data,
+      timestamp: new Date().toISOString(),
+    });
+    if (this.productInteractions.length > 5000) {
+      this.productInteractions.length = 5000;
+    }
+    this.schedulePersist();
+  }
 
   recordPageVisit(data: {
     visitId: string;
@@ -2088,6 +2117,152 @@ class MockDatabase {
       topProducts,
       salesByLeather,
       salesBySize,
+      productInterest: (() => {
+        const statsMap = new Map<
+          string,
+          {
+            sku: string;
+            slug: string;
+            name: string;
+            leatherType: string;
+            price: number;
+            image: string;
+            views: number;
+            uniqueViewers: Set<string>;
+            totalDurationSec: number;
+            addToCarts: number;
+            buyNows: number;
+            sizeClicks: Map<string, number>;
+            unitsSold: number;
+          }
+        >();
+
+        const ensureEntry = (prod: Product) => {
+          const key = prod.sku;
+          if (!statsMap.has(key)) {
+            statsMap.set(key, {
+              sku: prod.sku,
+              slug: prod.slug,
+              name: prod.name,
+              leatherType: prod.leatherType,
+              price: prod.price,
+              image: prod.featuredImage,
+              views: 0,
+              uniqueViewers: new Set(),
+              totalDurationSec: 0,
+              addToCarts: 0,
+              buyNows: 0,
+              sizeClicks: new Map(),
+              unitsSold: 0,
+            });
+          }
+          return statsMap.get(key)!;
+        };
+
+        // 1. Aggregate real product page views from pageVisits (/producto/[slug])
+        for (const v of this.pageVisits) {
+          if (!v.path || !v.path.startsWith("/producto/")) continue;
+          const slugPart = decodeURIComponent(v.path.replace("/producto/", "").split("?")[0]).toLowerCase();
+          const prod = this.products.find(
+            (p) =>
+              p.slug.toLowerCase() === slugPart ||
+              p.sku.toLowerCase() === slugPart ||
+              p.id.toLowerCase() === slugPart
+          );
+          if (!prod) continue;
+          const st = ensureEntry(prod);
+          st.views += 1;
+          st.uniqueViewers.add(v.visitorId);
+          st.totalDurationSec += v.durationSeconds || 0;
+        }
+
+        // 2. Aggregate add_to_cart, buy_now & size_select interactions
+        for (const ev of this.productInteractions) {
+          const prod = this.products.find(
+            (p) => p.sku.toLowerCase() === ev.sku.toLowerCase()
+          );
+          if (!prod) continue;
+          const st = ensureEntry(prod);
+          if (ev.action === "add_to_cart") st.addToCarts += 1;
+          if (ev.action === "buy_now") {
+            st.buyNows += 1;
+            st.addToCarts += 1;
+          }
+          if (ev.size) {
+            st.sizeClicks.set(ev.size, (st.sizeClicks.get(ev.size) || 0) + 1);
+          }
+        }
+
+        // 3. Merge real sold units from orders
+        for (const ord of this.orders) {
+          if (ord.status === "cancelled") continue;
+          for (const it of ord.items) {
+            const prod = this.products.find(
+              (p) => p.sku.toLowerCase() === (it.sku || "").toLowerCase() || p.id === it.productId
+            );
+            if (!prod) continue;
+            const st = ensureEntry(prod);
+            st.unitsSold += it.quantity || 1;
+          }
+        }
+
+        const ranking = Array.from(statsMap.values())
+          .map((st) => {
+            const avgSec = st.views > 0 ? Math.round(st.totalDurationSec / st.views) : 0;
+            const topSizes = Array.from(st.sizeClicks.entries())
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 3)
+              .map(([sz, cnt]) => `${sz.replace(" MX", "")} (${cnt})`);
+            const intentRate =
+              st.views > 0 ? Math.min(100, Math.round((st.addToCarts / st.views) * 100)) : 0;
+            const interestScore =
+              st.views * 1 + st.addToCarts * 5 + st.buyNows * 8 + st.unitsSold * 15;
+
+            return {
+              sku: st.sku,
+              slug: st.slug,
+              name: st.name,
+              leatherType: st.leatherType,
+              price: st.price,
+              image: st.image,
+              views: st.views,
+              uniqueViewers: st.uniqueViewers.size,
+              avgDurationSec: avgSec,
+              addToCarts: st.addToCarts,
+              buyNows: st.buyNows,
+              topSizes,
+              intentRate,
+              unitsSold: st.unitsSold,
+              interestScore,
+            };
+          })
+          .sort((a, b) => b.interestScore - a.interestScore || b.views - a.views);
+
+        // Interest by leather type
+        const leatherMap = new Map<string, { views: number; addToCarts: number }>();
+        for (const r of ranking) {
+          const cur = leatherMap.get(r.leatherType) || { views: 0, addToCarts: 0 };
+          cur.views += r.views;
+          cur.addToCarts += r.addToCarts;
+          leatherMap.set(r.leatherType, cur);
+        }
+        const totalProductViews = ranking.reduce((a, r) => a + r.views, 0);
+        const byLeather = Array.from(leatherMap.entries())
+          .map(([leather, d]) => ({
+            leather,
+            views: d.views,
+            addToCarts: d.addToCarts,
+            share: totalProductViews > 0 ? Math.round((d.views / totalProductViews) * 100) : 0,
+          }))
+          .sort((a, b) => b.views - a.views);
+
+        return {
+          totalProductViews,
+          totalAddToCarts: ranking.reduce((a, r) => a + r.addToCarts, 0),
+          ranking,
+          byLeather,
+        };
+      })(),
     };
   }
 
@@ -2162,6 +2337,7 @@ class MockDatabase {
     if (Array.isArray(snap.kardexEntries)) this.kardexEntries = snap.kardexEntries;
     if (typeof snap.kardexSeq === "number" && snap.kardexSeq > 0) this.kardexSeq = snap.kardexSeq;
     if (Array.isArray(snap.pageVisits)) this.pageVisits = snap.pageVisits;
+    if (Array.isArray(snap.productInteractions)) this.productInteractions = snap.productInteractions;
     if (Array.isArray(snap.auditLogs)) this.auditLogs = snap.auditLogs;
     if (snap.paymentSettings) this.paymentSettings = snap.paymentSettings;
     if (snap.siteTexts) this.siteTexts = { ...DEFAULT_SITE_TEXTS, ...snap.siteTexts };
@@ -2216,6 +2392,7 @@ class MockDatabase {
       kardexEntries: this.kardexEntries,
       kardexSeq: this.kardexSeq,
       pageVisits: this.pageVisits,
+      productInteractions: this.productInteractions,
       auditLogs: this.auditLogs,
       paymentSettings: this.paymentSettings,
       siteTexts: this.siteTexts,
