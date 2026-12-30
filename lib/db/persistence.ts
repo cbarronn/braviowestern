@@ -6,6 +6,7 @@ import { put, list, del } from "@vercel/blob";
 const PROJECT_STATE_PATH = path.join(process.cwd(), ".data", "bravio-state.json");
 const TMP_STATE_PATH = path.join("/tmp", "bravio-state.json");
 const BLOB_STATE_PREFIX = "state/bravio-db-";
+const BLOB_PRESENCE_KEY = "state/bravio-presence.json";
 
 export function getBlobToken(): string | undefined {
   if (process.env.BLOB_READ_WRITE_TOKEN) {
@@ -135,5 +136,68 @@ export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<vo
     await fsp.writeFile(TMP_STATE_PATH, payload, "utf-8");
   } catch {
     // ignore
+  }
+}
+
+export async function migrateDataUrlToBlob(dataUrl: string, prefix = "media"): Promise<string> {
+  const token = getBlobToken();
+  if (!token || !dataUrl.startsWith("data:")) return dataUrl;
+  try {
+    const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (!match) return dataUrl;
+    const mime = match[1];
+    const b64 = match[2];
+    const ext = mime.includes("png")
+      ? "png"
+      : mime.includes("webp")
+      ? "webp"
+      : mime.includes("svg")
+      ? "svg"
+      : mime.includes("mp4")
+      ? "mp4"
+      : "jpg";
+    const buffer = Buffer.from(b64, "base64");
+    const key = `${prefix}/${Date.now()}-${Math.floor(Math.random() * 10000)}.${ext}`;
+    const blob = await put(key, buffer, {
+      access: "public",
+      contentType: mime,
+      token,
+    });
+    return blob.url;
+  } catch (err) {
+    console.error("Base64 to Blob migration error:", err);
+    return dataUrl;
+  }
+}
+
+export async function loadPresenceCloud(): Promise<any[] | null> {
+  const token = getBlobToken();
+  if (!token) return null;
+  try {
+    const { blobs } = await list({ prefix: BLOB_PRESENCE_KEY, limit: 1, token });
+    const latest = blobs?.[0];
+    if (!latest?.url) return null;
+    const res = await fetch(`${latest.url}?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const parsed = await res.json();
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function persistPresenceCloud(entries: any[]): Promise<void> {
+  const token = getBlobToken();
+  if (!token) return;
+  try {
+    await put(BLOB_PRESENCE_KEY, JSON.stringify(entries), {
+      access: "public",
+      addRandomSuffix: false,
+      cacheControlMaxAge: 0,
+      contentType: "application/json",
+      token,
+    });
+  } catch {
+    // ignore presence write error
   }
 }

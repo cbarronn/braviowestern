@@ -1,11 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/data/mock-db";
+import { migrateDataUrlToBlob, getBlobToken } from "@/lib/db/persistence";
 import { VirtualFolder } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   await db.refreshFromStorage();
+
+  // Auto-migrate any legacy embedded base64 images to real Vercel Blob URLs so payloads stay tiny & fast
+  if (getBlobToken()) {
+    const allItems = db.getMedia();
+    let migrated = false;
+    for (const item of allItems) {
+      if (item.url && item.url.startsWith("data:")) {
+        const blobUrl = await migrateDataUrlToBlob(item.url, "media");
+        if (blobUrl !== item.url) {
+          db.updateMedia(item.id, { url: blobUrl, storagePath: blobUrl });
+          migrated = true;
+        }
+      }
+    }
+    if (migrated) {
+      await db.flushPersist();
+    }
+  }
+
   const { searchParams } = new URL(req.url);
   const folder = searchParams.get("folder") as VirtualFolder | null;
   const q = searchParams.get("q") || undefined;

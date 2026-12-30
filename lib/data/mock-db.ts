@@ -593,7 +593,26 @@ class MockDatabase {
     if (this.adminPresence.length > 50) {
       this.adminPresence.length = 50;
     }
-    this.schedulePersist();
+  }
+
+  getRawAdminPresence() {
+    return [...this.adminPresence];
+  }
+
+  mergeAdminPresence(incoming: typeof this.adminPresence) {
+    const presMap = new Map<string, (typeof this.adminPresence)[number]>();
+    for (const p of incoming) {
+      if (p?.email) presMap.set(p.email.toLowerCase(), p);
+    }
+    for (const p of this.adminPresence) {
+      if (!p?.email) continue;
+      const key = p.email.toLowerCase();
+      const existing = presMap.get(key);
+      if (!existing || new Date(p.lastSeen).getTime() >= new Date(existing.lastSeen).getTime()) {
+        presMap.set(key, p);
+      }
+    }
+    this.adminPresence = Array.from(presMap.values()).slice(0, 50);
   }
 
   markAdminOffline(email: string): void {
@@ -602,7 +621,6 @@ class MockDatabase {
     if (existing) {
       existing.isOffline = true;
       existing.lastSeen = new Date().toISOString();
-      this.schedulePersist();
     }
   }
 

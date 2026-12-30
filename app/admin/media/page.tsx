@@ -35,6 +35,7 @@ const VIRTUAL_FOLDERS: VirtualFolder[] = [
 export default function AdminMediaPage() {
   const [activeFolder, setActiveFolder] = useState<VirtualFolder | "ALL">("ALL");
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
+  const [loadingMedia, setLoadingMedia] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedItem, setSelectedItem] = useState<MediaItem | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -58,22 +59,22 @@ export default function AdminMediaPage() {
 
   const fetchMedia = async () => {
     try {
-      const url = activeFolder === "ALL" 
-        ? `/api/admin/media` 
-        : `/api/admin/media?folder=${activeFolder}`;
-      const res = await fetch(url);
+      const res = await fetch("/api/admin/media", { cache: "no-store" });
       const data = await res.json();
-      if (data.success) {
+      if (data.success && Array.isArray(data.items)) {
         setMediaList(data.items);
       }
     } catch (e) {
       console.error(e);
+    } finally {
+      setLoadingMedia(false);
     }
   };
 
+  // Load all media ONCE; switching folders filters instantaneously in memory (0ms latency)
   useEffect(() => {
     fetchMedia();
-  }, [activeFolder]);
+  }, []);
 
   const handleUpdateMetadata = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,6 +234,7 @@ export default function AdminMediaPage() {
   };
 
   const filtered = mediaList.filter((m) => {
+    if (activeFolder !== "ALL" && m.virtualFolder !== activeFolder) return false;
     if (!searchQuery) return true;
     const q = searchQuery.toLowerCase();
     return (
@@ -241,6 +243,9 @@ export default function AdminMediaPage() {
       m.relatedSku?.toLowerCase().includes(q)
     );
   });
+
+  const countByFolder = (folder: VirtualFolder) =>
+    mediaList.filter((m) => m.virtualFolder === folder).length;
 
   return (
     <div className="space-y-8 max-w-7xl">
@@ -312,20 +317,32 @@ export default function AdminMediaPage() {
         >
           Todas las Carpetas ({mediaList.length})
         </button>
-        {VIRTUAL_FOLDERS.map((f) => (
-          <button
-            key={f}
-            onClick={() => setActiveFolder(f)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-sans tracking-wider whitespace-nowrap transition-colors ${
-              activeFolder === f
-                ? "bg-bravio-granate text-white font-bold"
-                : "bg-white border border-[#B1C7D4]/60 text-bravio-tsunami hover:text-bravio-volcanic"
-            }`}
-          >
-            <Folder className="w-3.5 h-3.5" />
-            <span>{f}</span>
-          </button>
-        ))}
+        {VIRTUAL_FOLDERS.map((f) => {
+          const count = countByFolder(f);
+          return (
+            <button
+              key={f}
+              onClick={() => setActiveFolder(f)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-xs font-sans tracking-wider whitespace-nowrap transition-colors ${
+                activeFolder === f
+                  ? "bg-bravio-granate text-white font-bold"
+                  : "bg-white border border-[#B1C7D4]/60 text-bravio-tsunami hover:text-bravio-volcanic"
+              }`}
+            >
+              <Folder className="w-3.5 h-3.5" />
+              <span>{f}</span>
+              {count > 0 && (
+                <span
+                  className={`text-[10px] font-mono px-1 rounded ${
+                    activeFolder === f ? "bg-white/20 text-white" : "bg-[#F4F7F9] text-[#605246]"
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {/* Search Bar */}
@@ -362,11 +379,18 @@ export default function AdminMediaPage() {
                 }`}
               >
                 {item.fileType === "mp4" ? (
-                  <video src={item.url} className="w-full h-full object-cover rounded-sm" muted />
+                  <video
+                    src={item.url}
+                    preload="metadata"
+                    className="w-full h-full object-cover rounded-sm"
+                    muted
+                  />
                 ) : (
                   <img
                     src={item.url}
                     alt={item.altText}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-contain group-hover:scale-105 transition-transform"
                   />
                 )}

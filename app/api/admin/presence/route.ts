@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth/admin-auth";
 import { db } from "@/lib/data/mock-db";
+import { loadPresenceCloud, persistPresenceCloud } from "@/lib/db/persistence";
 
 export const dynamic = "force-dynamic";
 
@@ -75,7 +76,8 @@ export async function GET() {
       return NextResponse.json({ error: "No autorizado" }, { status: 401 });
     }
 
-    await db.refreshFromStorage();
+    const cloudPresence = await loadPresenceCloud();
+    if (cloudPresence) db.mergeAdminPresence(cloudPresence);
     const all = enrichPresence(db.getAdminPresence());
     const online = all.filter((u) => u.isOnline);
 
@@ -106,11 +108,12 @@ export async function POST(req: NextRequest) {
       body = {};
     }
 
-    await db.refreshFromStorage();
+    const cloudPresence = await loadPresenceCloud();
+    if (cloudPresence) db.mergeAdminPresence(cloudPresence);
 
     if (body.action === "offline") {
       db.markAdminOffline(session.email);
-      await db.flushPersist();
+      await persistPresenceCloud(db.getRawAdminPresence());
       return NextResponse.json({ ok: true });
     }
 
@@ -132,7 +135,7 @@ export async function POST(req: NextRequest) {
       country,
     });
 
-    await db.flushPersist();
+    await persistPresenceCloud(db.getRawAdminPresence());
 
     const all = enrichPresence(db.getAdminPresence());
     const online = all.filter((u) => u.isOnline);
