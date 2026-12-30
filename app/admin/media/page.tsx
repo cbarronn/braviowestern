@@ -35,6 +35,12 @@ const VIRTUAL_FOLDERS: VirtualFolder[] = [
 export default function AdminMediaPage() {
   const [activeFolder, setActiveFolder] = useState<VirtualFolder | "ALL">("ALL");
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
+  const [storageStatus, setStorageStatus] = useState<{
+    hasBlobToken: boolean;
+    tokenVarName: string | null;
+    lastMode: string;
+    lastError: string | null;
+  } | null>(null);
   const [loadingMedia, setLoadingMedia] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedItem, setSelectedItem] = useState<MediaItem | null>(null);
@@ -63,6 +69,9 @@ export default function AdminMediaPage() {
       const data = await res.json();
       if (data.success && Array.isArray(data.items)) {
         setMediaList(data.items);
+      }
+      if (data.storage) {
+        setStorageStatus(data.storage);
       }
     } catch (e) {
       console.error(e);
@@ -287,6 +296,8 @@ export default function AdminMediaPage() {
           );
           return;
         }
+        const savedJson = await saveRes.json().catch(() => null);
+        if (savedJson?.storage) setStorageStatus(savedJson.storage);
       }
 
       const savedFolder = newFolder;
@@ -347,6 +358,29 @@ export default function AdminMediaPage() {
           <span>Subir Nuevo Archivo</span>
         </button>
       </div>
+
+      {/* Live Storage Status Diagnostic Banner */}
+      {storageStatus && !storageStatus.hasBlobToken && (
+        <div className="p-4 bg-amber-50 border border-amber-300 rounded-sm text-xs text-amber-950 space-y-1">
+          <div className="font-bold uppercase tracking-wider">
+            ⚠️ Vercel Blob aún no detectado en Production (falta BLOB_READ_WRITE_TOKEN)
+          </div>
+          <p className="text-[11px] leading-relaxed">
+            Mientras Vercel no inyecte <code>BLOB_READ_WRITE_TOKEN</code> en el entorno <strong>Production</strong> de este proyecto, las fotos que subas se borran al refrescar o al cambiar de contenedor. Verifica en <strong>Vercel → Settings → Environment Variables</strong> que el token de tu Blob Store (con acceso <strong>Public</strong>) esté asignado a <strong>Production</strong> y haz <strong>Redeploy</strong>.
+          </p>
+        </div>
+      )}
+      {storageStatus && storageStatus.hasBlobToken && storageStatus.lastError && (
+        <div className="p-4 bg-red-50 border border-red-300 rounded-sm text-xs text-red-900 space-y-1">
+          <div className="font-bold uppercase tracking-wider">
+            ⚠️ Error al escribir en Vercel Blob ({storageStatus.tokenVarName})
+          </div>
+          <p className="text-[11px] font-mono">{storageStatus.lastError}</p>
+          <p className="text-[11px]">
+            Si el error menciona <strong>private store</strong>, crea un Blob Store con acceso <strong>Public</strong> en Vercel → Storage.
+          </p>
+        </div>
+      )}
 
       {/* Upload Success Banner */}
       {uploadSuccess && (

@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/data/mock-db";
-import { migrateDataUrlToBlob, getBlobToken } from "@/lib/db/persistence";
+import { migrateDataUrlToBlob, getBlobToken, getStorageStatus } from "@/lib/db/persistence";
 import { VirtualFolder } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  await db.refreshFromStorage();
+  await db.refreshFromStorage(true);
 
   // Auto-migrate any legacy embedded base64 images to real Vercel Blob URLs so payloads stay tiny & fast
   if (getBlobToken()) {
@@ -31,16 +31,16 @@ export async function GET(req: NextRequest) {
   const q = searchParams.get("q") || undefined;
 
   const items = db.getMedia(folder || undefined, q);
-  return NextResponse.json({ success: true, items });
+  return NextResponse.json({ success: true, items, storage: getStorageStatus() });
 }
 
 export async function POST(req: NextRequest) {
   try {
-    await db.refreshFromStorage();
+    await db.refreshFromStorage(true);
     const body = await req.json();
     const item = db.addMedia(body);
     await db.flushPersist();
-    return NextResponse.json({ success: true, item });
+    return NextResponse.json({ success: true, item, storage: getStorageStatus() });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 400 });
   }
@@ -48,13 +48,13 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    await db.refreshFromStorage();
+    await db.refreshFromStorage(true);
     const body = await req.json();
     const { id, updates } = body;
     const item = db.updateMedia(id, updates);
     if (!item) return NextResponse.json({ error: "Item no encontrado" }, { status: 404 });
     await db.flushPersist();
-    return NextResponse.json({ success: true, item });
+    return NextResponse.json({ success: true, item, storage: getStorageStatus() });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 400 });
   }
@@ -62,14 +62,14 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    await db.refreshFromStorage();
+    await db.refreshFromStorage(true);
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
     if (!id) return NextResponse.json({ error: "ID requerido" }, { status: 400 });
 
     const ok = db.archiveMedia(id);
     await db.flushPersist();
-    return NextResponse.json({ success: ok });
+    return NextResponse.json({ success: ok, storage: getStorageStatus() });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 400 });
   }

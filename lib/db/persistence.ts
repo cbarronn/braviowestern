@@ -8,16 +8,40 @@ const TMP_STATE_PATH = path.join("/tmp", "bravio-state.json");
 const BLOB_STATE_PREFIX = "state/bravio-db-";
 const BLOB_PRESENCE_KEY = "state/bravio-presence.json";
 
-export function getBlobToken(): string | undefined {
+export interface StorageStatus {
+  hasBlobToken: boolean;
+  tokenVarName: string | null;
+  lastMode: "vercel_blob" | "local_disk" | "tmp" | "unknown";
+  lastError: string | null;
+}
+
+let lastStorageMode: StorageStatus["lastMode"] = "unknown";
+let lastStorageError: string | null = null;
+
+export function getBlobTokenInfo(): { token?: string; varName: string | null } {
   if (process.env.BLOB_READ_WRITE_TOKEN) {
-    return process.env.BLOB_READ_WRITE_TOKEN;
+    return { token: process.env.BLOB_READ_WRITE_TOKEN.trim(), varName: "BLOB_READ_WRITE_TOKEN" };
   }
   for (const [k, v] of Object.entries(process.env)) {
     if (k.endsWith("_READ_WRITE_TOKEN") && v && v.trim().length > 10) {
-      return v.trim();
+      return { token: v.trim(), varName: k };
     }
   }
-  return undefined;
+  return { token: undefined, varName: null };
+}
+
+export function getBlobToken(): string | undefined {
+  return getBlobTokenInfo().token;
+}
+
+export function getStorageStatus(): StorageStatus {
+  const { token, varName } = getBlobTokenInfo();
+  return {
+    hasBlobToken: Boolean(token),
+    tokenVarName: varName,
+    lastMode: lastStorageMode,
+    lastError: lastStorageError,
+  };
 }
 
 export interface PersistedDbSnapshot {
@@ -105,6 +129,8 @@ export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<vo
         contentType: "application/json",
         token,
       });
+      lastStorageMode = "vercel_blob";
+      lastStorageError = null;
 
       try {
         const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20, token });
@@ -117,7 +143,8 @@ export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<vo
         }
       } catch {}
       return;
-    } catch (err) {
+    } catch (err: any) {
+      lastStorageError = err?.message || String(err);
       console.error("Vercel Blob persist error:", err);
     }
   }
@@ -126,6 +153,7 @@ export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<vo
   try {
     await fsp.mkdir(path.dirname(PROJECT_STATE_PATH), { recursive: true });
     await fsp.writeFile(PROJECT_STATE_PATH, payload, "utf-8");
+    lastStorageMode = "local_disk";
     return;
   } catch {
     // Read-only filesystem in Vercel serverless -> fall back to /tmp
@@ -134,6 +162,7 @@ export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<vo
   // 3. Serverless /tmp fallback
   try {
     await fsp.writeFile(TMP_STATE_PATH, payload, "utf-8");
+    lastStorageMode = "tmp";
   } catch {
     // ignore
   }

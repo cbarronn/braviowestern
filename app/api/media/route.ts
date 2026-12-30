@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
-    await db.refreshFromStorage();
+    await db.refreshFromStorage(true);
     const { searchParams } = new URL(req.url);
     const folder = searchParams.get("folder") as VirtualFolder | null;
     const items = db
@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
       { success: true, items },
       {
         headers: {
-          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
+          "Cache-Control": "no-store",
         },
       }
     );
