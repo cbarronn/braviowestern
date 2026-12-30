@@ -3,6 +3,8 @@ import * as XLSX from "xlsx";
 import { db } from "@/lib/data/mock-db";
 import { Product, ProductVariant } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 function normalizeKey(key: string): string {
   return key
     .trim()
@@ -53,6 +55,7 @@ function parseVariants(raw: string, sku: string): ProductVariant[] | undefined {
 
 export async function POST(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const { searchParams } = new URL(req.url);
     const dryRun = searchParams.get("dryRun") === "true";
 
@@ -256,6 +259,7 @@ export async function POST(req: NextRequest) {
     }
 
     const result = db.upsertProductsBulk(parsedItems);
+    await db.flushPersist();
 
     return NextResponse.json({
       success: true,

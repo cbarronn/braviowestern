@@ -3,8 +3,11 @@ import { db } from "@/lib/data/mock-db";
 import { sendEmail } from "@/lib/email/send";
 import { renderNewsletterHtml, NEWSLETTER_PRESETS, NewsletterContent } from "@/lib/email/newsletter-templates";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
+    await db.refreshFromStorage(true);
     const subscribers = db.getNewsletterSubscribers();
     const customers = db.getCustomers();
     const campaigns = db.getNewsletterCampaigns();
@@ -35,6 +38,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const body = await req.json();
     const { action } = body;
 
@@ -48,6 +52,7 @@ export async function POST(req: NextRequest) {
         );
       }
       const newSub = db.addNewsletterSubscriber(email, "manual");
+      await db.flushPersist();
       return NextResponse.json({ success: true, subscriber: newSub });
     }
 
@@ -152,6 +157,7 @@ export async function POST(req: NextRequest) {
         sentBy,
         status: failCount === 0 ? "sent" : successCount > 0 ? "partial" : "failed",
       });
+      await db.flushPersist();
     }
 
     return NextResponse.json({
@@ -173,6 +179,7 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
 
@@ -185,6 +192,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Suscriptor no encontrado." }, { status: 404 });
     }
 
+    await db.flushPersist();
     return NextResponse.json({ success: true, message: "Suscriptor dado de baja." });
   } catch (error: any) {
     return NextResponse.json(
