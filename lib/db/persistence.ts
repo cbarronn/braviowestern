@@ -22,6 +22,7 @@ export interface PersistedDbSnapshot {
   pageVisits: any[];
   auditLogs: any[];
   paymentSettings: any;
+  siteTexts?: any;
 }
 
 export function loadLocalSnapshotSync(): PersistedDbSnapshot | null {

@@ -160,6 +160,40 @@ export interface HomeSectionConfig {
   data: Record<string, any>;
 }
 
+export interface SiteTextsConfig {
+  announcementEnabled: boolean;
+  announcementText: string;
+  heroHeadline: string;
+  heroCtaText: string;
+  heroCtaLink: string;
+  manifestoLabel: string;
+  manifestoQuote: string;
+  manifestoFooter: string;
+  universeEyebrow: string;
+  universeTitle: string;
+  menTag: string;
+  menTitle: string;
+  menDescription: string;
+  menCta: string;
+  womenTag: string;
+  womenTitle: string;
+  womenDescription: string;
+  womenCta: string;
+  featuredEyebrow: string;
+  featuredTitle: string;
+  craftImageBadge: string;
+  craftImageTitle: string;
+  craftEyebrow: string;
+  craftTitle: string;
+  craftDescription: string;
+  craftPillar1Title: string;
+  craftPillar1Desc: string;
+  craftPillar2Title: string;
+  craftPillar2Desc: string;
+  craftCta: string;
+  updatedAt?: string;
+}
+
 export interface IntroConfig {
   enabled: boolean;
   videoUrl: string;

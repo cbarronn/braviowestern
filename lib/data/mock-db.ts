@@ -11,6 +11,7 @@ import {
   CollectionItem, 
   CampaignItem, 
   HomeSectionConfig, 
+  SiteTextsConfig,
   IntroConfig, 
   Order, 
   AuditLog, 
@@ -27,6 +28,7 @@ import {
   NewsletterCampaignRecord
 } from "@/lib/types";
 import { PRODUCTS_CATALOG } from "./products";
+import { DEFAULT_SITE_TEXTS } from "@/lib/content/default-site-texts";
 
 // Initial Seed Data
 const INITIAL_MEDIA: MediaItem[] = [
@@ -399,6 +401,7 @@ class MockDatabase {
   private collections: CollectionItem[] = [...INITIAL_COLLECTIONS];
   private campaigns: CampaignItem[] = [...INITIAL_CAMPAIGNS];
   private homeSections: HomeSectionConfig[] = [...INITIAL_HOME_SECTIONS];
+  private siteTexts: SiteTextsConfig = { ...DEFAULT_SITE_TEXTS };
   private introConfig: IntroConfig = { ...INITIAL_INTRO_CONFIG };
   private orders: Order[] = [];
   private auditLogs: AuditLog[] = [...INITIAL_AUDIT_LOGS];
@@ -655,6 +658,33 @@ class MockDatabase {
     this.homeSections[idx] = { ...this.homeSections[idx], ...updates };
     this.addAudit("HOME_SECTION_UPDATE", "HomeSection", id, `Sección de Inicio actualizada: ${this.homeSections[idx].title}`);
     return this.homeSections[idx];
+  }
+
+  // Site Copy & Phrases CMS
+  getSiteTexts(): SiteTextsConfig {
+    return { ...DEFAULT_SITE_TEXTS, ...this.siteTexts };
+  }
+
+  updateSiteTexts(updates: Partial<SiteTextsConfig>): SiteTextsConfig {
+    this.siteTexts = {
+      ...DEFAULT_SITE_TEXTS,
+      ...this.siteTexts,
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+    this.addAudit(
+      "SITE_TEXTS_UPDATE",
+      "Content",
+      "site-texts",
+      "Textos y frases del sitio actualizados desde el panel administrativo"
+    );
+    return this.getSiteTexts();
+  }
+
+  resetSiteTexts(): SiteTextsConfig {
+    this.siteTexts = { ...DEFAULT_SITE_TEXTS, updatedAt: new Date().toISOString() };
+    this.addAudit("SITE_TEXTS_RESET", "Content", "site-texts", "Textos del sitio restaurados a los valores originales");
+    return this.getSiteTexts();
   }
 
   // Intro Config
@@ -1850,6 +1880,7 @@ class MockDatabase {
     if (Array.isArray(snap.pageVisits)) this.pageVisits = snap.pageVisits;
     if (Array.isArray(snap.auditLogs)) this.auditLogs = snap.auditLogs;
     if (snap.paymentSettings) this.paymentSettings = snap.paymentSettings;
+    if (snap.siteTexts) this.siteTexts = { ...DEFAULT_SITE_TEXTS, ...snap.siteTexts };
   }
 
   async hydrateFromCloud(): Promise<void> {
@@ -1878,6 +1909,7 @@ class MockDatabase {
       pageVisits: this.pageVisits,
       auditLogs: this.auditLogs,
       paymentSettings: this.paymentSettings,
+      siteTexts: this.siteTexts,
     };
   }
 

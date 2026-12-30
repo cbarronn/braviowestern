@@ -9,13 +9,25 @@ import CinematicIntro from "@/components/intro/CinematicIntro";
 import HeroVideo from "@/components/home/HeroVideo";
 import { PRODUCTS_CATALOG } from "@/lib/data/products";
 import { useCommerceStore } from "@/lib/store/commerce-store";
+import { SiteTextsConfig } from "@/lib/types";
+import { DEFAULT_SITE_TEXTS } from "@/lib/content/default-site-texts";
 
 export default function HomePage() {
   const [showIntro, setShowIntro] = useState(false);
   const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
   const [addedSku, setAddedSku] = useState<string | null>(null);
+  const [siteTexts, setSiteTexts] = useState<SiteTextsConfig>(DEFAULT_SITE_TEXTS);
 
   const { addToCart } = useCommerceStore();
+
+  useEffect(() => {
+    fetch("/api/content/site")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.texts) setSiteTexts({ ...DEFAULT_SITE_TEXTS, ...data.texts });
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -60,6 +72,12 @@ export default function HomePage() {
       </AnimatePresence>
 
       <div className="relative overflow-hidden bg-white text-[#605246]">
+        {siteTexts.announcementEnabled && siteTexts.announcementText && (
+          <div className="bg-[#5E1C23] text-white text-center py-2.5 px-4 text-[11px] font-[SpaceGrotesk] font-bold uppercase tracking-[0.2em]">
+            {siteTexts.announcementText}
+          </div>
+        )}
+
         {/* =========================================================
             SECTION 1: CINEMATIC HERO (PELÍCULA OFICIAL BRAVÍO)
             Limpio: sin textos blancos que invadan el fondo ni el video
@@ -75,12 +93,17 @@ export default function HomePage() {
           </div>
 
           {/* Sutil acceso discreto al pie del video para invitar a recorrer la colección */}
-          <div className="relative z-10 pb-8 sm:pb-12 pointer-events-auto">
+          <div className="relative z-10 pb-8 sm:pb-12 pointer-events-auto text-center space-y-4 px-4">
+            {siteTexts.heroHeadline && (
+              <h1 className="font-archivo text-2xl sm:text-4xl tracking-[0.15em] uppercase text-white drop-shadow-lg">
+                {siteTexts.heroHeadline}
+              </h1>
+            )}
             <Link
-              href="/coleccion/sinaloa"
+              href={siteTexts.heroCtaLink || "/coleccion/sinaloa"}
               className="inline-flex items-center gap-2.5 px-6 py-3 rounded-full bg-black/40 hover:bg-[#5E1C23] border border-white/25 hover:border-[#5E1C23] text-white text-xs font-[SpaceGrotesk] font-bold tracking-[0.2em] uppercase backdrop-blur-md transition-all duration-300 shadow-2xl group"
             >
-              <span>EXPLORAR COLECCIÓN</span>
+              <span>{siteTexts.heroCtaText}</span>
               <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform text-[#B1C7D4] group-hover:text-white" />
             </Link>
           </div>
@@ -99,15 +122,15 @@ export default function HomePage() {
             </div>
 
             <p className="text-xs uppercase tracking-[0.25em] text-[#849AAD] font-[SpaceGrotesk] font-bold mb-4">
-              EL MANIFIESTO
+              {siteTexts.manifestoLabel}
             </p>
 
             <blockquote className="font-archivo text-xl sm:text-2xl md:text-3xl lg:text-4xl text-[#605246] leading-snug tracking-wide uppercase">
-              &ldquo;No creemos en el disfraz vaquero. Creemos en la bota como instrumento de carácter, elegancia sobria y presencia cotidiana.&rdquo;
+              &ldquo;{siteTexts.manifestoQuote}&rdquo;
             </blockquote>
 
             <p className="mt-6 text-xs text-[#849AAD] font-[SpaceGrotesk] tracking-[0.15em] uppercase">
-              Taller Artesanal BRAVÍO · León, Guanajuato
+              {siteTexts.manifestoFooter}
             </p>
           </div>
         </section>
@@ -118,10 +141,10 @@ export default function HomePage() {
         <section className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
           <div className="text-center mb-12">
             <span className="text-xs uppercase tracking-[0.25em] text-[#849AAD] font-[SpaceGrotesk] font-bold block mb-2">
-              DOS MUNDOS · UNA SOLA RAÍZ
+              {siteTexts.universeEyebrow}
             </span>
             <h2 className="font-archivo text-2xl sm:text-4xl text-[#605246] tracking-wide uppercase">
-              COLECCIONES OFICIALES
+              {siteTexts.universeTitle}
             </h2>
           </div>
 
@@ -141,16 +164,16 @@ export default function HomePage() {
               <div className="absolute inset-0 bg-gradient-to-t from-[#605246]/90 via-[#605246]/30 to-transparent" />
               <div className="absolute bottom-8 left-8 right-8 text-white">
                 <span className="text-[11px] font-[SpaceGrotesk] uppercase tracking-[0.2em] text-[#B1C7D4] block mb-1">
-                  Colección Permanente
+                  {siteTexts.menTag}
                 </span>
                 <h3 className="font-archivo text-2xl sm:text-3xl uppercase tracking-wide mb-2">
-                  BRAVÍO HOMBRE
+                  {siteTexts.menTitle}
                 </h3>
                 <p className="text-xs font-[SpaceGrotesk] text-white/80 max-w-sm mb-4 line-clamp-2">
-                  Modelos de corte recto y puntera vaquera construidos con vaqueta vegetal y cerco cosido.
+                  {siteTexts.menDescription}
                 </p>
                 <div className="inline-flex items-center gap-2 text-xs font-[SpaceGrotesk] font-bold uppercase tracking-[0.15em] text-[#B1C7D4] group-hover:text-white transition-colors">
-                  <span>Ver Colección Hombre</span>
+                  <span>{siteTexts.menCta}</span>
                   <ArrowRight className="w-4 h-4" />
                 </div>
               </div>
@@ -171,16 +194,16 @@ export default function HomePage() {
               <div className="absolute inset-0 bg-gradient-to-t from-[#605246]/90 via-[#605246]/30 to-transparent" />
               <div className="absolute bottom-8 left-8 right-8 text-white">
                 <span className="text-[11px] font-[SpaceGrotesk] uppercase tracking-[0.2em] text-[#B1C7D4] block mb-1">
-                  Campaña Visual 2026
+                  {siteTexts.womenTag}
                 </span>
                 <h3 className="font-archivo text-2xl sm:text-3xl uppercase tracking-wide mb-2">
-                  BRAVÍO MUJER
+                  {siteTexts.womenTitle}
                 </h3>
                 <p className="text-xs font-[SpaceGrotesk] text-white/80 max-w-sm mb-4 line-clamp-2">
-                  Cinco territorios narrativos. Siluetas audaces, amuleto forjado y presencia contemporánea.
+                  {siteTexts.womenDescription}
                 </p>
                 <div className="inline-flex items-center gap-2 text-xs font-[SpaceGrotesk] font-bold uppercase tracking-[0.15em] text-[#B1C7D4] group-hover:text-white transition-colors">
-                  <span>Explorar Campaña 2026</span>
+                  <span>{siteTexts.womenCta}</span>
                   <ArrowRight className="w-4 h-4" />
                 </div>
               </div>
@@ -196,10 +219,10 @@ export default function HomePage() {
             <div className="flex flex-col md:flex-row md:items-end justify-between mb-12 pb-6 border-b border-[#B1C7D4]/30">
               <div>
                 <span className="text-xs uppercase tracking-[0.2em] text-[#849AAD] font-[SpaceGrotesk] font-bold">
-                  CONSTRUCCIÓN GOODYEAR WELT 360°
+                  {siteTexts.featuredEyebrow}
                 </span>
                 <h2 className="font-archivo text-2xl sm:text-4xl text-[#605246] tracking-wider uppercase mt-1">
-                  MODELOS INSIGNIA
+                  {siteTexts.featuredTitle}
                 </h2>
               </div>
               <Link
@@ -328,10 +351,10 @@ export default function HomePage() {
                 <div className="absolute inset-0 bg-gradient-to-t from-[#605246]/80 via-transparent to-transparent" />
                 <div className="absolute bottom-6 left-6 right-6 text-white">
                   <span className="text-[11px] uppercase tracking-widest text-[#B1C7D4] font-[SpaceGrotesk] block mb-1">
-                    Garantía de Construcción Artesanal
+                    {siteTexts.craftImageBadge}
                   </span>
                   <p className="font-archivo text-lg uppercase tracking-wider">
-                    Costura 360° Goodyear Welt
+                    {siteTexts.craftImageTitle}
                   </p>
                 </div>
               </div>
@@ -339,30 +362,30 @@ export default function HomePage() {
               {/* Narrative Info */}
               <div className="space-y-6">
                 <span className="text-xs uppercase tracking-[0.2em] text-[#849AAD] font-[SpaceGrotesk] font-bold">
-                  HERENCIA DE LEÓN GUANAJUATO
+                  {siteTexts.craftEyebrow}
                 </span>
                 <h2 className="font-archivo text-3xl sm:text-4xl text-[#605246] tracking-wide uppercase leading-tight">
-                  MÁS DE 200 PASOS ARTESANALES EN CADA PAR
+                  {siteTexts.craftTitle}
                 </h2>
                 <p className="text-sm font-[SpaceGrotesk] text-[#605246] leading-relaxed">
-                  Cada bota BRAVÍO nace en las manos de maestros artesanos zapateros en León, Guanajuato. Seleccionamos rigurosamente pieles curtidas con extractos vegetales naturales, asegurando una flexibilidad orgánica y una respirabilidad total.
+                  {siteTexts.craftDescription}
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-4">
                   <div className="border-l-2 border-[#5E1C23] pl-4">
                     <h4 className="font-archivo text-xs text-[#605246] tracking-wider uppercase mb-1">
-                      Goodyear Welt 360°
+                      {siteTexts.craftPillar1Title}
                     </h4>
                     <p className="text-xs font-[SpaceGrotesk] text-[#849AAD] leading-relaxed">
-                      Suela de vaqueta cosida al cerco, permitiendo resolar tus botas cuantas veces sea necesario.
+                      {siteTexts.craftPillar1Desc}
                     </p>
                   </div>
                   <div className="border-l-2 border-[#5E1C23] pl-4">
                     <h4 className="font-archivo text-xs text-[#605246] tracking-wider uppercase mb-1">
-                      Cambrillón de Acero
+                      {siteTexts.craftPillar2Title}
                     </h4>
                     <p className="text-xs font-[SpaceGrotesk] text-[#849AAD] leading-relaxed">
-                      Alma de acero templado integrada en el enfranque para garantizar soporte anatómico continuo.
+                      {siteTexts.craftPillar2Desc}
                     </p>
                   </div>
                 </div>
@@ -372,7 +395,7 @@ export default function HomePage() {
                     href="/historia"
                     className="inline-flex items-center gap-2 text-xs font-[SpaceGrotesk] font-bold tracking-widest uppercase text-[#5E1C23] hover:text-[#72232b] transition-colors"
                   >
-                    <span>Conocer la historia de nuestro taller</span>
+                    <span>{siteTexts.craftCta}</span>
                     <ArrowRight className="w-4 h-4" />
                   </Link>
                 </div>
