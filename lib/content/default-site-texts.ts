@@ -49,4 +49,9 @@ export const DEFAULT_SITE_TEXTS: SiteTextsConfig = {
   filterSuede: "Gamuza de Res",
   filterCowhide: "Piel Vacuno",
   filterExotic: "Grabados Exóticos",
+  footerTagline: "WESTERN PARA LA VIDA ACTUAL.",
+  footerDescription:
+    "Botas y calzado de piel genuina con construcción Goodyear Welt 360°. Elaboradas por maestros artesanos zapateros en León, Guanajuato, México.",
+  footerWhatsapp: "524777296578",
+  textOverrides: [],
 };

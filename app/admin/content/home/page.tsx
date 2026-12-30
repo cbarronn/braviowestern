@@ -12,6 +12,9 @@ import {
   Hammer,
   Film,
   ExternalLink,
+  Globe,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { SiteTextsConfig } from "@/lib/types";
@@ -23,8 +26,11 @@ export default function AdminHomeEditorPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [activeBlock, setActiveBlock] = useState<
-    "anuncio" | "hero" | "manifiesto" | "universo" | "catalogo" | "filtros" | "artesania"
-  >("manifiesto");
+    "anuncio" | "hero" | "manifiesto" | "universo" | "catalogo" | "filtros" | "artesania" | "footer" | "global"
+  >("global");
+  const [newRuleOriginal, setNewRuleOriginal] = useState("");
+  const [newRuleReplacement, setNewRuleReplacement] = useState("");
+  const [newRulePage, setNewRulePage] = useState("*");
 
   const fetchContent = async () => {
     try {
@@ -88,6 +94,7 @@ export default function AdminHomeEditorPage() {
   };
 
   const BLOCKS = [
+    { id: "global", label: "Cualquier Texto del Sitio", icon: Globe },
     { id: "anuncio", label: "Barra de Anuncios", icon: Megaphone },
     { id: "hero", label: "Hero / Video Inicial", icon: Film },
     { id: "manifiesto", label: "Manifiesto de Marca", icon: Quote },
@@ -95,7 +102,29 @@ export default function AdminHomeEditorPage() {
     { id: "catalogo", label: "Catálogo Destacado (Home)", icon: Type },
     { id: "filtros", label: "Títulos y Filtros de Piel", icon: Type },
     { id: "artesania", label: "Artesanía & Taller León", icon: Hammer },
+    { id: "footer", label: "Pie de Página (Footer)", icon: Type },
   ] as const;
+
+  const handleAddGlobalRule = () => {
+    if (!newRuleOriginal.trim()) return;
+    const rule = {
+      id: `ovr-${Date.now()}`,
+      original: newRuleOriginal.trim(),
+      replacement: newRuleReplacement,
+      page: newRulePage.trim() || "*",
+    };
+    updateField("textOverrides", [...(texts.textOverrides || []), rule]);
+    setNewRuleOriginal("");
+    setNewRuleReplacement("");
+    setNewRulePage("*");
+  };
+
+  const handleRemoveGlobalRule = (id: string) => {
+    updateField(
+      "textOverrides",
+      (texts.textOverrides || []).filter((r) => r.id !== id)
+    );
+  };
 
   return (
     <div className="space-y-8 max-w-6xl font-[SpaceGrotesk] text-[#605246]">
@@ -186,6 +215,156 @@ export default function AdminHomeEditorPage() {
 
         {/* Right Editor Panel (8 cols) */}
         <div className="lg:col-span-8 bg-white border border-[#B1C7D4]/60 rounded-sm shadow-xs p-6 space-y-5 text-xs">
+          {activeBlock === "global" && (
+            <div className="space-y-5">
+              <div className="border-b border-[#B1C7D4]/40 pb-3">
+                <h2 className="font-archivo text-base uppercase text-[#605246]">
+                  Editor Universal · Cambia Cualquier Texto de Cualquier Página
+                </h2>
+                <p className="text-[11px] text-[#849AAD] mt-1">
+                  Copia cualquier frase, título, botón o párrafo exacto que veas en el sitio (Mujer, Historia, Cruz de Hierro, Cuidados, Envíos, FAQ, Legales, Menú, etc.), escribe el nuevo texto y pulsa <strong>Publicar Cambios</strong>.
+                </p>
+              </div>
+
+              {/* Add Rule Form */}
+              <div className="p-4 bg-[#F4F7F9] border border-[#B1C7D4]/60 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block uppercase font-bold text-[10px] text-[#605246] mb-1">
+                      Texto Exacto Actual en el Sitio *
+                    </label>
+                    <input
+                      type="text"
+                      value={newRuleOriginal}
+                      onChange={(e) => setNewRuleOriginal(e.target.value)}
+                      placeholder="Ej. Grabados Exóticos"
+                      className="w-full bg-white border border-[#B1C7D4] p-2.5 text-xs focus:outline-none focus:border-[#5E1C23]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block uppercase font-bold text-[10px] text-[#605246] mb-1">
+                      Nuevo Texto que Quieres Mostrar
+                    </label>
+                    <input
+                      type="text"
+                      value={newRuleReplacement}
+                      onChange={(e) => setNewRuleReplacement(e.target.value)}
+                      placeholder="Ej. Piel Grabada Artesanal"
+                      className="w-full bg-white border border-[#B1C7D4] p-2.5 text-xs focus:outline-none focus:border-[#5E1C23]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div className="flex-1">
+                    <label className="block uppercase font-bold text-[10px] text-[#849AAD] mb-1">
+                      Aplicar en Página (deja * para todo el sitio, o ej. /mujer, /historia)
+                    </label>
+                    <input
+                      type="text"
+                      value={newRulePage}
+                      onChange={(e) => setNewRulePage(e.target.value)}
+                      placeholder="*"
+                      className="w-full bg-white border border-[#B1C7D4] p-2 font-mono text-xs focus:outline-none focus:border-[#5E1C23]"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddGlobalRule}
+                    disabled={!newRuleOriginal.trim()}
+                    className="px-4 py-2.5 bg-[#5E1C23] hover:bg-[#47151a] disabled:opacity-40 text-white text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5"
+                  >
+                    <Plus size={14} />
+                    <span>Agregar Cambio</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Active Rules List */}
+              <div className="space-y-2">
+                <span className="text-[10px] font-bold uppercase tracking-widest text-[#849AAD] block">
+                  Reglas Activas ({(texts.textOverrides || []).length})
+                </span>
+                {(texts.textOverrides || []).length === 0 ? (
+                  <p className="text-xs text-[#849AAD] p-6 text-center bg-[#F8FAFB] border border-dashed border-[#B1C7D4]">
+                    Aún no has agregado reemplazos globales. Agrega uno arriba y luego pulsa <strong>Publicar Cambios</strong>.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#B1C7D4]/40 border border-[#B1C7D4]/60">
+                    {(texts.textOverrides || []).map((rule) => (
+                      <div key={rule.id} className="p-3 bg-white flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="px-2 py-0.5 bg-red-50 text-red-700 border border-red-200 line-through">
+                              {rule.original}
+                            </span>
+                            <span className="text-[#849AAD] font-bold">→</span>
+                            <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+                              {rule.replacement || "(ocultar texto)"}
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-mono text-[#849AAD] block">
+                            Alcance: {rule.page === "*" || !rule.page ? "Todo el sitio" : rule.page}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveGlobalRule(rule.id)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 border border-red-200"
+                          title="Eliminar regla"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeBlock === "footer" && (
+            <div className="space-y-4">
+              <h2 className="font-archivo text-base uppercase text-[#605246] border-b border-[#B1C7D4]/40 pb-2">
+                Pie de Página (Footer Global)
+              </h2>
+              <div>
+                <label className="block uppercase font-bold tracking-wider mb-1.5">
+                  Lema Principal
+                </label>
+                <input
+                  type="text"
+                  value={texts.footerTagline}
+                  onChange={(e) => updateField("footerTagline", e.target.value)}
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-3"
+                />
+              </div>
+              <div>
+                <label className="block uppercase font-bold tracking-wider mb-1.5">
+                  Descripción de Marca en el Footer
+                </label>
+                <textarea
+                  rows={3}
+                  value={texts.footerDescription}
+                  onChange={(e) => updateField("footerDescription", e.target.value)}
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-3"
+                />
+              </div>
+              <div>
+                <label className="block uppercase font-bold tracking-wider mb-1.5">
+                  Número de WhatsApp (con código país 52)
+                </label>
+                <input
+                  type="text"
+                  value={texts.footerWhatsapp}
+                  onChange={(e) => updateField("footerWhatsapp", e.target.value)}
+                  placeholder="524777296578"
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-3 font-mono"
+                />
+              </div>
+            </div>
+          )}
+
           {activeBlock === "anuncio" && (
             <div className="space-y-4">
               <h2 className="font-archivo text-base uppercase text-[#605246] border-b border-[#B1C7D4]/40 pb-2">

@@ -5,6 +5,7 @@ import "./globals.css";
 import StoreLayoutShell from "@/components/layout/StoreLayoutShell";
 import GoogleTagManager, { GTMNoScript } from "@/components/analytics/GoogleAnalytics";
 import SiteAnalyticsTracker from "@/components/analytics/SiteAnalyticsTracker";
+import LiveTextOverrides from "@/components/analytics/LiveTextOverrides";
 
 const archivoBlack = localFont({
   src: "../public/brand/fonts/ArchivoBlack-Regular.ttf",
@@ -39,6 +40,7 @@ export default function RootLayout({
         <GoogleTagManager />
         <Suspense fallback={null}>
           <SiteAnalyticsTracker />
+          <LiveTextOverrides />
         </Suspense>
         <StoreLayoutShell>{children}</StoreLayoutShell>
       </body>

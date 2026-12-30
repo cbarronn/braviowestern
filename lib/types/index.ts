@@ -201,6 +201,15 @@ export interface SiteTextsConfig {
   filterSuede: string;
   filterCowhide: string;
   filterExotic: string;
+  footerTagline: string;
+  footerDescription: string;
+  footerWhatsapp: string;
+  textOverrides: {
+    id: string;
+    original: string;
+    replacement: string;
+    page?: string;
+  }[];
   updatedAt?: string;
 }
 

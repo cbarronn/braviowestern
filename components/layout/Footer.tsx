@@ -1,10 +1,27 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Play, Shield } from "lucide-react";
+import { DEFAULT_SITE_TEXTS } from "@/lib/content/default-site-texts";
 
 export default function Footer() {
+  const [footerTagline, setFooterTagline] = useState(DEFAULT_SITE_TEXTS.footerTagline);
+  const [footerDescription, setFooterDescription] = useState(DEFAULT_SITE_TEXTS.footerDescription);
+  const [footerWhatsapp, setFooterWhatsapp] = useState(DEFAULT_SITE_TEXTS.footerWhatsapp);
+
+  useEffect(() => {
+    fetch("/api/content/site")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.texts) {
+          if (data.texts.footerTagline) setFooterTagline(data.texts.footerTagline);
+          if (data.texts.footerDescription) setFooterDescription(data.texts.footerDescription);
+          if (data.texts.footerWhatsapp) setFooterWhatsapp(data.texts.footerWhatsapp);
+        }
+      })
+      .catch(() => {});
+  }, []);
   const replayIntro = () => {
     try {
       sessionStorage.removeItem("bravio_intro_seen");
@@ -33,10 +50,10 @@ export default function Footer() {
               </svg>
             </div>
             <p className="font-sans text-xs tracking-wider text-bravio-cloudy uppercase">
-              WESTERN PARA LA VIDA ACTUAL.
+              {footerTagline}
             </p>
             <p className="text-xs text-bravio-cloudy/80 max-w-md leading-relaxed font-sans">
-              Botas y calzado de piel genuina con construcción Goodyear Welt 360°. Elaboradas por maestros artesanos zapateros en León, Guanajuato, México.
+              {footerDescription}
             </p>
             <div className="pt-2 flex flex-col gap-4">
               <div>
@@ -101,7 +118,7 @@ export default function Footer() {
 
                   {/* WhatsApp */}
                   <a
-                    href="https://wa.me/524777296578?text=Hola%20BRAV%C3%8DO%2C%20quisiera%20asesor%C3%ADa%20sobre%20sus%20botas%20artesanales"
+                    href={`https://wa.me/${footerWhatsapp.replace(/\D/g, "")}?text=Hola%20BRAV%C3%8DO%2C%20quisiera%20asesor%C3%ADa%20sobre%20sus%20botas%20artesanales`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-8 h-8 rounded-full bg-white/5 hover:bg-emerald-700 border border-white/10 hover:border-emerald-700 flex items-center justify-center text-bravio-cloudy hover:text-white transition-all duration-300"
