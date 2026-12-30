@@ -304,6 +304,9 @@ export interface Customer {
   city: string;
   state: string;
   address?: string;
+  source?: "tienda_online" | "cautivo";
+  preferredSize?: string;
+  rfc?: string;
   ordersCount: number;
   totalSpent: number;
   lastOrderDate: string;

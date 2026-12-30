@@ -16,6 +16,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Faltan datos de envío requeridos" }, { status: 400 });
     }
 
+    await db.refreshFromStorage();
+
     // Save order in Database (both MP and SPEI start as pending_payment until confirmed)
     const order = db.createOrder({
       customer,
@@ -28,6 +30,7 @@ export async function POST(req: NextRequest) {
       paymentMethod,
       paymentStatus: "pending",
     });
+    await db.flushPersist();
 
     // Check if any ordered size dropped to low stock (<= 2) or out of stock (0) -> alert operations
     try {

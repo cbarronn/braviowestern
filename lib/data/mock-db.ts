@@ -1132,6 +1132,7 @@ class MockDatabase {
           city: newOrder.customer.city || "León",
           state: newOrder.customer.state || "Guanajuato",
           address: newOrder.customer.address || "",
+          source: "tienda_online",
           ordersCount: 1,
           totalSpent: newOrder.total,
           lastOrderDate: newOrder.createdAt,
@@ -1678,15 +1679,133 @@ class MockDatabase {
   }
 
   // Customers
-  getCustomers(query?: string): Customer[] {
-    if (!query) return [...this.customers];
-    const q = query.toLowerCase();
-    return this.customers.filter(c =>
-      c.firstName.toLowerCase().includes(q) ||
-      c.lastName.toLowerCase().includes(q) ||
-      c.email.toLowerCase().includes(q) ||
-      c.city.toLowerCase().includes(q)
+  getCustomers(query?: string, source?: string): Customer[] {
+    let list = [...this.customers];
+    if (source && source !== "all") {
+      list = list.filter((c) => (c.source || "tienda_online") === source);
+    }
+    if (query) {
+      const q = query.toLowerCase();
+      list = list.filter(
+        (c) =>
+          c.firstName.toLowerCase().includes(q) ||
+          c.lastName.toLowerCase().includes(q) ||
+          c.email.toLowerCase().includes(q) ||
+          (c.phone || "").toLowerCase().includes(q) ||
+          (c.city || "").toLowerCase().includes(q) ||
+          (c.notes || "").toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }
+
+  createCustomer(
+    data: {
+      firstName: string;
+      lastName?: string;
+      email: string;
+      phone?: string;
+      city?: string;
+      state?: string;
+      address?: string;
+      source?: "tienda_online" | "cautivo";
+      preferredSize?: string;
+      rfc?: string;
+      ordersCount?: number;
+      totalSpent?: number;
+      notes?: string;
+    },
+    createdBy = "Admin"
+  ): Customer {
+    const cleanEmail = data.email.trim().toLowerCase();
+    const existing = this.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+    if (existing) {
+      throw new Error(`Ya existe un cliente registrado con el correo ${cleanEmail}.`);
+    }
+    const now = new Date().toISOString();
+    const record: Customer = {
+      id: `cust-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      firstName: data.firstName.trim(),
+      lastName: (data.lastName || "").trim(),
+      email: cleanEmail,
+      phone: (data.phone || "").trim(),
+      city: (data.city || "León").trim(),
+      state: (data.state || "Guanajuato").trim(),
+      address: (data.address || "").trim() || undefined,
+      source: data.source || "cautivo",
+      preferredSize: (data.preferredSize || "").trim() || undefined,
+      rfc: (data.rfc || "").trim().toUpperCase() || undefined,
+      ordersCount: Math.max(0, Number(data.ordersCount) || 0),
+      totalSpent: Math.max(0, Number(data.totalSpent) || 0),
+      lastOrderDate: now,
+      createdAt: now,
+      notes: (data.notes || "").trim() || undefined,
+    };
+    this.customers.unshift(record);
+    this.addAudit(
+      "CUSTOMER_CREATE",
+      "Customer",
+      record.email,
+      `Cliente ${record.source === "cautivo" ? "cautivo" : "en línea"} registrado: ${record.firstName} ${record.lastName}`,
+      createdBy
     );
+    this.schedulePersist();
+    return record;
+  }
+
+  updateCustomer(
+    id: string,
+    updates: Partial<Omit<Customer, "id" | "createdAt">>,
+    updatedBy = "Admin"
+  ): Customer | null {
+    const idx = this.customers.findIndex((c) => c.id === id);
+    if (idx === -1) return null;
+    const cur = this.customers[idx];
+    if (updates.email) {
+      const nextEmail = updates.email.trim().toLowerCase();
+      const dup = this.customers.find((c) => c.id !== id && c.email.toLowerCase() === nextEmail);
+      if (dup) throw new Error(`El correo ${nextEmail} ya pertenece a otro cliente.`);
+      updates.email = nextEmail;
+    }
+    const updated: Customer = {
+      ...cur,
+      ...updates,
+      firstName: updates.firstName !== undefined ? updates.firstName.trim() : cur.firstName,
+      lastName: updates.lastName !== undefined ? updates.lastName.trim() : cur.lastName,
+      ordersCount:
+        updates.ordersCount !== undefined
+          ? Math.max(0, Number(updates.ordersCount) || 0)
+          : cur.ordersCount,
+      totalSpent:
+        updates.totalSpent !== undefined
+          ? Math.max(0, Number(updates.totalSpent) || 0)
+          : cur.totalSpent,
+    };
+    this.customers[idx] = updated;
+    this.addAudit(
+      "CUSTOMER_UPDATE",
+      "Customer",
+      updated.email,
+      `Cliente actualizado: ${updated.firstName} ${updated.lastName}`,
+      updatedBy
+    );
+    this.schedulePersist();
+    return updated;
+  }
+
+  deleteCustomer(id: string, deletedBy = "Admin"): boolean {
+    const idx = this.customers.findIndex((c) => c.id === id);
+    if (idx === -1) return false;
+    const [removed] = this.customers.splice(idx, 1);
+    this.addAudit(
+      "CUSTOMER_DELETE",
+      "Customer",
+      removed.email,
+      `Cliente eliminado: ${removed.firstName} ${removed.lastName}`,
+      deletedBy
+    );
+    this.schedulePersist();
+    return true;
   }
 
   // Coupons / Promotions
