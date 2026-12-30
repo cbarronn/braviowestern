@@ -480,6 +480,50 @@ class MockDatabase {
   private newsletterCampaigns: NewsletterCampaignRecord[] = [];
   private kardexEntries: KardexEntry[] = [];
   private kardexSeq = 1;
+  private pageVisits: {
+    visitId: string;
+    visitorId: string;
+    sessionId: string;
+    path: string;
+    referrer: string;
+    device: "mobile" | "tablet" | "desktop";
+    country: string;
+    region: string;
+    city: string;
+    durationSeconds: number;
+    searchQuery?: string;
+    timestamp: string;
+  }[] = [];
+
+  recordPageVisit(data: {
+    visitId: string;
+    visitorId: string;
+    sessionId: string;
+    path: string;
+    referrer: string;
+    device: "mobile" | "tablet" | "desktop";
+    country: string;
+    region: string;
+    city: string;
+    searchQuery?: string;
+  }): void {
+    this.pageVisits.unshift({
+      ...data,
+      durationSeconds: 0,
+      timestamp: new Date().toISOString(),
+    });
+    // Keep last 5,000 events in memory
+    if (this.pageVisits.length > 5000) {
+      this.pageVisits.length = 5000;
+    }
+  }
+
+  updateVisitDuration(visitId: string, durationSeconds: number): void {
+    const found = this.pageVisits.find((v) => v.visitId === visitId);
+    if (found && durationSeconds > found.durationSeconds) {
+      found.durationSeconds = durationSeconds;
+    }
+  }
 
   // Media
   getMedia(folder?: VirtualFolder, query?: string): MediaItem[] {
@@ -1548,46 +1592,139 @@ class MockDatabase {
         weeks,
         dailyBreakdown,
       },
-      trafficAnalytics: {
-        weeklySessions: 1480,
-        uniqueVisitors: 890,
-        pageViews: 5840,
-        avgDuration: "3m 15s",
-        bounceRate: "32.4%",
-        deviceDistribution: [
-          { device: "Móvil (Smartphones)", percentage: 78 },
-          { device: "Computadora de Escritorio", percentage: 19 },
-          { device: "Tabletas", percentage: 3 },
-        ],
-        topPages: [
-          { path: "/", label: "Home Cinematográfico (Video + Universo)", views: 2450, share: 42 },
-          { path: "/coleccion", label: "Catálogo Colección Hombre", views: 1820, share: 31 },
-          { path: "/mujer", label: "Adelanto Exclusivo Colección Mujer 2026", views: 980, share: 17 },
-          { path: "/amuleto", label: "Historia del Amuleto & Cruz de Hierro", views: 390, share: 7 },
-          { path: "/rastreo", label: "Portal de Rastreo & Guías de Envío", views: 200, share: 3 },
-        ],
-      },
-      geographicOrigins: {
-        national: [
-          { region: "Monterrey, Nuevo León", share: 30, visitors: 267, revenue: totalSales > 0 ? Math.round(totalSales * 0.3) : 0, flag: "🇲🇽" },
-          { region: "Ciudad de México (CDMX) & EdoMex", share: 26, visitors: 231, revenue: totalSales > 0 ? Math.round(totalSales * 0.26) : 0, flag: "🇲🇽" },
-          { region: "Guadalajara, Jalisco", share: 18, visitors: 160, revenue: totalSales > 0 ? Math.round(totalSales * 0.18) : 0, flag: "🇲🇽" },
-          { region: "León, Guanajuato (Sede Matriz)", share: 14, visitors: 125, revenue: totalSales > 0 ? Math.round(totalSales * 0.14) : 0, flag: "🇲🇽" },
-          { region: "Chihuahua / Coahuila / Sonora", share: 12, visitors: 107, revenue: totalSales > 0 ? Math.round(totalSales * 0.12) : 0, flag: "🇲🇽" },
-        ],
-        international: [
-          { region: "Texas (San Antonio, Houston, Dallas)", share: 60, visitors: 53, revenue: 0, flag: "🇺🇸" },
-          { region: "California & Arizona", share: 40, visitors: 36, revenue: 0, flag: "🇺🇸" },
-        ],
-      },
-      searchQueries: [
-        { query: "Bota Silao Arena Gamuza", count: 184, conversion: "5.1%", trend: "+28%", intent: "Compra Alta" },
-        { query: "Botas Mujer 2026 Preventa", count: 142, conversion: "4.2%", trend: "+65%", intent: "Demanda Emergente" },
-        { query: "Cruz de Hierro Amuleto", count: 96, conversion: "2.8%", trend: "+12%", intent: "Branding & Prestigio" },
-        { query: "Bota Chapala Miel Vacuno", count: 88, conversion: "4.5%", trend: "+10%", intent: "Compra Alta" },
-        { query: "Horma Cuadrada Vaquera", count: 74, conversion: "3.8%", trend: "+18%", intent: "Especificación Técnica" },
-        { query: "Goodyear Welt 360", count: 62, conversion: "5.6%", trend: "+6%", intent: "Calidad Artesanal" },
-      ],
+      trafficAnalytics: (() => {
+        const visits = this.pageVisits;
+        const pageViews = visits.length;
+        const uniqueVisitors = new Set(visits.map((v) => v.visitorId)).size;
+        const sessionsMap = new Map<string, { views: number; duration: number; device: string }>();
+
+        visits.forEach((v) => {
+          const cur = sessionsMap.get(v.sessionId) || { views: 0, duration: 0, device: v.device };
+          cur.views += 1;
+          cur.duration += v.durationSeconds || 0;
+          sessionsMap.set(v.sessionId, cur);
+        });
+
+        const totalSessions = sessionsMap.size;
+        const singlePageSessions = Array.from(sessionsMap.values()).filter((s) => s.views === 1).length;
+        const bounceRateNum = totalSessions > 0 ? (singlePageSessions / totalSessions) * 100 : 0;
+
+        const totalDurationSec = Array.from(sessionsMap.values()).reduce((acc, s) => acc + s.duration, 0);
+        const avgSec = totalSessions > 0 ? Math.round(totalDurationSec / totalSessions) : 0;
+        const avgMin = Math.floor(avgSec / 60);
+        const remSec = avgSec % 60;
+        const avgDuration = `${avgMin}m ${String(remSec).padStart(2, "0")}s`;
+
+        const devCounts = { mobile: 0, desktop: 0, tablet: 0 };
+        sessionsMap.forEach((s) => {
+          if (s.device === "mobile") devCounts.mobile += 1;
+          else if (s.device === "tablet") devCounts.tablet += 1;
+          else devCounts.desktop += 1;
+        });
+
+        const pct = (n: number) => (totalSessions > 0 ? Math.round((n / totalSessions) * 100) : 0);
+
+        const pageCounts = new Map<string, number>();
+        visits.forEach((v) => pageCounts.set(v.path, (pageCounts.get(v.path) || 0) + 1));
+        const PAGE_LABELS: Record<string, string> = {
+          "/": "Inicio (Video Cinematográfico)",
+          "/coleccion": "Catálogo General",
+          "/hombre": "Catálogo Caballero",
+          "/mujer": "Colección Dama",
+          "/carrito": "Carrito de Compras",
+          "/checkout": "Checkout / Pago",
+          "/rastreo": "Portal de Rastreo",
+          "/historia": "Historia BRAVÍO",
+          "/buscar": "Buscador de Botas",
+        };
+
+        const topPages = Array.from(pageCounts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8)
+          .map(([p, views]) => ({
+            path: p,
+            label: PAGE_LABELS[p] || (p.startsWith("/producto/") ? `Producto: ${p.replace("/producto/", "")}` : p),
+            views,
+            share: pageViews > 0 ? Math.round((views / pageViews) * 100) : 0,
+          }));
+
+        return {
+          weeklySessions: totalSessions,
+          uniqueVisitors,
+          pageViews,
+          avgDuration,
+          bounceRate: `${bounceRateNum.toFixed(1)}%`,
+          deviceDistribution: [
+            { device: "Móvil (Smartphones)", percentage: pct(devCounts.mobile) },
+            { device: "Computadora de Escritorio", percentage: pct(devCounts.desktop) },
+            { device: "Tabletas", percentage: pct(devCounts.tablet) },
+          ],
+          topPages,
+        };
+      })(),
+      geographicOrigins: (() => {
+        const visits = this.pageVisits;
+        const nationalMap = new Map<string, Set<string>>();
+        const intlMap = new Map<string, Set<string>>();
+
+        visits.forEach((v) => {
+          const loc = [v.city, v.region].filter(Boolean).join(", ") || (v.country === "MX" ? "México (Ciudad no reportada)" : v.country);
+          if (v.country === "MX") {
+            if (!nationalMap.has(loc)) nationalMap.set(loc, new Set());
+            nationalMap.get(loc)!.add(v.visitorId);
+          } else {
+            const intlLabel = `${loc} (${v.country})`;
+            if (!intlMap.has(intlLabel)) intlMap.set(intlLabel, new Set());
+            intlMap.get(intlLabel)!.add(v.visitorId);
+          }
+        });
+
+        const totalNat = Array.from(nationalMap.values()).reduce((a, s) => a + s.size, 0);
+        const totalIntl = Array.from(intlMap.values()).reduce((a, s) => a + s.size, 0);
+
+        const national = Array.from(nationalMap.entries())
+          .sort((a, b) => b[1].size - a[1].size)
+          .slice(0, 8)
+          .map(([region, set]) => ({
+            region,
+            share: totalNat > 0 ? Math.round((set.size / totalNat) * 100) : 0,
+            visitors: set.size,
+            revenue: 0,
+            flag: "🇲🇽",
+          }));
+
+        const international = Array.from(intlMap.entries())
+          .sort((a, b) => b[1].size - a[1].size)
+          .slice(0, 8)
+          .map(([region, set]) => ({
+            region,
+            share: totalIntl > 0 ? Math.round((set.size / totalIntl) * 100) : 0,
+            visitors: set.size,
+            revenue: 0,
+            flag: "🌎",
+          }));
+
+        return { national, international };
+      })(),
+      searchQueries: (() => {
+        const qMap = new Map<string, number>();
+        this.pageVisits.forEach((v) => {
+          if (v.searchQuery) {
+            const clean = v.searchQuery.toLowerCase();
+            qMap.set(clean, (qMap.get(clean) || 0) + 1);
+          }
+        });
+        return Array.from(qMap.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 10)
+          .map(([query, count]) => ({
+            query,
+            count,
+            conversion: "—",
+            trend: "En vivo",
+            intent: "Búsqueda en sitio",
+          }));
+      })(),
       executiveSummary: {
         title: "Informe Ejecutivo de Desempeño Comercial BRAVÍO Western",
         period: "Semana Actual / Q4 2026",

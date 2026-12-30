@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
+import React, { Suspense } from "react";
 import localFont from "next/font/local";
 import "./globals.css";
 import StoreLayoutShell from "@/components/layout/StoreLayoutShell";
+import GoogleTagManager, { GTMNoScript } from "@/components/analytics/GoogleAnalytics";
+import SiteAnalyticsTracker from "@/components/analytics/SiteAnalyticsTracker";
 
 const archivoBlack = localFont({
   src: "../public/brand/fonts/ArchivoBlack-Regular.ttf",
@@ -32,9 +35,13 @@ export default function RootLayout({
   return (
     <html lang="es" className={`${archivoBlack.variable} ${spaceGrotesk.variable}`}>
       <body className="bg-white text-[#605246] min-h-screen flex flex-col font-sans selection:bg-[#5E1C23] selection:text-white">
+        <GTMNoScript />
+        <GoogleTagManager />
+        <Suspense fallback={null}>
+          <SiteAnalyticsTracker />
+        </Suspense>
         <StoreLayoutShell>{children}</StoreLayoutShell>
       </body>
     </html>
   );
 }
-
