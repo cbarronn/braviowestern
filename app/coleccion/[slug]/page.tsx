@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useParams } from "next/navigation";
 import { PRODUCTS_CATALOG } from "@/lib/data/products";
+import { Product, SiteTextsConfig } from "@/lib/types";
+import { DEFAULT_SITE_TEXTS } from "@/lib/content/default-site-texts";
 import { useCommerceStore } from "@/lib/store/commerce-store";
 import { ArrowLeft, Check, Filter, RotateCw } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
@@ -13,19 +15,35 @@ export default function CollectionPage() {
   const params = useParams();
   const slug = (params?.slug as string) || "sinaloa";
 
+  const [catalog, setCatalog] = useState<Product[]>(PRODUCTS_CATALOG);
+  const [siteTexts, setSiteTexts] = useState<SiteTextsConfig>(DEFAULT_SITE_TEXTS);
   const [leatherFilter, setLeatherFilter] = useState<string>("all");
   const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
   const [addedSku, setAddedSku] = useState<string | null>(null);
 
   const { addToCart } = useCommerceStore();
 
-  const isWomen = slug === "bravio-mujer";
-  const title = isWomen ? "BRAVÍO MUJER — CAMPAÑA 2026" : "COLECCIÓN SINALOA";
-  const subtitle = isWomen
-    ? "Siluetas Western contemporáneas de caña estilizada y pieles seleccionadas."
-    : "La consagración de la bota vaquera artesanal para el asfalto y la vida contemporánea.";
+  useEffect(() => {
+    fetch("/api/products")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.products && data.products.length > 0) setCatalog(data.products);
+      })
+      .catch(() => {});
 
-  const filteredProducts = PRODUCTS_CATALOG.filter((p) => {
+    fetch("/api/content/site")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.texts) setSiteTexts({ ...DEFAULT_SITE_TEXTS, ...data.texts });
+      })
+      .catch(() => {});
+  }, []);
+
+  const isWomen = slug === "bravio-mujer";
+  const title = isWomen ? siteTexts.catalogWomenTitle : siteTexts.catalogMenTitle;
+  const subtitle = isWomen ? siteTexts.catalogWomenSubtitle : siteTexts.catalogMenSubtitle;
+
+  const filteredProducts = catalog.filter((p) => {
     // If on women collection, show only women models; otherwise show men/unisex
     if (isWomen) {
       if (p.gender !== "mujer" && p.collectionId !== "bravio-mujer") return false;
@@ -34,11 +52,21 @@ export default function CollectionPage() {
     }
 
     if (leatherFilter === "all") return true;
-    if (leatherFilter === "gamuza") return p.leatherType.toLowerCase().includes("gamuza");
-    if (leatherFilter === "res") return p.leatherType.toLowerCase().includes("res") || p.leatherType.toLowerCase().includes("vaqueta") || p.leatherType.toLowerCase().includes("vacuno");
+    const l = (p.leatherType || "").toLowerCase();
+    const n = (p.name || "").toLowerCase();
+    if (leatherFilter === "gamuza") return l.includes("gamuza");
+    if (leatherFilter === "res") return l.includes("res") || l.includes("vaqueta") || l.includes("vacuno");
     if (leatherFilter === "exotico") {
-      const l = p.leatherType.toLowerCase();
-      return l.includes("alligator") || l.includes("avestruz") || l.includes("pitón") || l.includes("caimán");
+      return (
+        l.includes("alligator") ||
+        l.includes("avestruz") ||
+        l.includes("pitón") ||
+        l.includes("piton") ||
+        l.includes("caimán") ||
+        l.includes("caiman") ||
+        l.includes("grabad") ||
+        n.includes("grabad")
+      );
     }
     return true;
   });
@@ -92,7 +120,7 @@ export default function CollectionPage() {
           <div className="flex items-center gap-2 mb-2">
             <CruzDeHierro size={14} color="#B1C7D4" />
             <span className="text-[10px] uppercase tracking-[0.2em] text-[#B1C7D4] font-[SpaceGrotesk] font-bold">
-              Catálogo Oficial BRAVÍO
+              {siteTexts.catalogEyebrow}
             </span>
           </div>
           <h1 className="font-archivo text-3xl sm:text-4xl md:text-5xl text-white tracking-wide uppercase mt-1">
@@ -109,16 +137,16 @@ export default function CollectionPage() {
         <div className="flex items-center gap-2">
           <Filter className="w-4 h-4 text-[#849AAD]" />
           <span className="text-xs uppercase font-[SpaceGrotesk] tracking-widest text-[#849AAD] font-bold">
-            Filtrar por Piel:
+            {siteTexts.filterLabel}
           </span>
         </div>
 
         <div className="flex flex-wrap gap-2">
           {[
-            { id: "all", label: "Todas las Pieles" },
-            { id: "gamuza", label: "Gamuza de Res" },
-            { id: "res", label: "Piel Vacuno" },
-            { id: "exotico", label: "Grabados Exóticos" },
+            { id: "all", label: siteTexts.filterAll },
+            { id: "gamuza", label: siteTexts.filterSuede },
+            { id: "res", label: siteTexts.filterCowhide },
+            { id: "exotico", label: siteTexts.filterExotic },
           ].map((tab) => (
             <button
               key={tab.id}

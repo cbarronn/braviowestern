@@ -191,6 +191,16 @@ export interface SiteTextsConfig {
   craftPillar2Title: string;
   craftPillar2Desc: string;
   craftCta: string;
+  catalogEyebrow: string;
+  catalogMenTitle: string;
+  catalogMenSubtitle: string;
+  catalogWomenTitle: string;
+  catalogWomenSubtitle: string;
+  filterLabel: string;
+  filterAll: string;
+  filterSuede: string;
+  filterCowhide: string;
+  filterExotic: string;
   updatedAt?: string;
 }
 

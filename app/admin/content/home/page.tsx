@@ -23,7 +23,7 @@ export default function AdminHomeEditorPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [activeBlock, setActiveBlock] = useState<
-    "anuncio" | "hero" | "manifiesto" | "universo" | "catalogo" | "artesania"
+    "anuncio" | "hero" | "manifiesto" | "universo" | "catalogo" | "filtros" | "artesania"
   >("manifiesto");
 
   const fetchContent = async () => {
@@ -92,7 +92,8 @@ export default function AdminHomeEditorPage() {
     { id: "hero", label: "Hero / Video Inicial", icon: Film },
     { id: "manifiesto", label: "Manifiesto de Marca", icon: Quote },
     { id: "universo", label: "Colecciones (Hombre / Mujer)", icon: Sparkles },
-    { id: "catalogo", label: "Catálogo Destacado", icon: Type },
+    { id: "catalogo", label: "Catálogo Destacado (Home)", icon: Type },
+    { id: "filtros", label: "Títulos y Filtros de Piel", icon: Type },
     { id: "artesania", label: "Artesanía & Taller León", icon: Hammer },
   ] as const;
 
@@ -426,6 +427,111 @@ export default function AdminHomeEditorPage() {
                   value={texts.featuredTitle}
                   onChange={(e) => updateField("featuredTitle", e.target.value)}
                   className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-3"
+                />
+              </div>
+            </div>
+          )}
+
+          {activeBlock === "filtros" && (
+            <div className="space-y-4">
+              <h2 className="font-archivo text-base uppercase text-[#605246] border-b border-[#B1C7D4]/40 pb-2">
+                Títulos de Colección y Botones de Filtro de Piel (/hombre y /coleccion)
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block uppercase font-bold tracking-wider mb-1">
+                    Etiqueta Superior del Catálogo
+                  </label>
+                  <input
+                    type="text"
+                    value={texts.catalogEyebrow}
+                    onChange={(e) => updateField("catalogEyebrow", e.target.value)}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                  />
+                </div>
+                <div>
+                  <label className="block uppercase font-bold tracking-wider mb-1">
+                    Etiqueta Barra de Filtros
+                  </label>
+                  <input
+                    type="text"
+                    value={texts.filterLabel}
+                    onChange={(e) => updateField("filterLabel", e.target.value)}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                  />
+                </div>
+              </div>
+
+              <div className="p-4 bg-[#F8FAFB] border border-[#B1C7D4]/50 space-y-3">
+                <h3 className="font-bold uppercase text-[#5E1C23]">Botones de Filtro de Piel</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] uppercase font-bold text-[#849AAD] mb-1">Filtro 1 (Todos)</label>
+                    <input
+                      type="text"
+                      value={texts.filterAll}
+                      onChange={(e) => updateField("filterAll", e.target.value)}
+                      className="w-full bg-white border border-[#B1C7D4] p-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase font-bold text-[#849AAD] mb-1">Filtro 2 (Gamuza)</label>
+                    <input
+                      type="text"
+                      value={texts.filterSuede}
+                      onChange={(e) => updateField("filterSuede", e.target.value)}
+                      className="w-full bg-white border border-[#B1C7D4] p-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase font-bold text-[#849AAD] mb-1">Filtro 3 (Vacuno / Res)</label>
+                    <input
+                      type="text"
+                      value={texts.filterCowhide}
+                      onChange={(e) => updateField("filterCowhide", e.target.value)}
+                      className="w-full bg-white border border-[#B1C7D4] p-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase font-bold text-[#849AAD] mb-1">Filtro 4 (Grabados / Exóticos)</label>
+                    <input
+                      type="text"
+                      value={texts.filterExotic}
+                      onChange={(e) => updateField("filterExotic", e.target.value)}
+                      placeholder="Ej. Piel Grabada / Grabados Exóticos"
+                      className="w-full bg-white border border-[#5E1C23] p-2 font-bold"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block uppercase font-bold tracking-wider mb-1">Título Colección Caballero</label>
+                  <input
+                    type="text"
+                    value={texts.catalogMenTitle}
+                    onChange={(e) => updateField("catalogMenTitle", e.target.value)}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                  />
+                </div>
+                <div>
+                  <label className="block uppercase font-bold tracking-wider mb-1">Título Colección Dama</label>
+                  <input
+                    type="text"
+                    value={texts.catalogWomenTitle}
+                    onChange={(e) => updateField("catalogWomenTitle", e.target.value)}
+                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block uppercase font-bold tracking-wider mb-1">Descripción Colección Caballero</label>
+                <textarea
+                  rows={2}
+                  value={texts.catalogMenSubtitle}
+                  onChange={(e) => updateField("catalogMenSubtitle", e.target.value)}
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
                 />
               </div>
             </div>

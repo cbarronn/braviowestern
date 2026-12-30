@@ -37,4 +37,16 @@ export const DEFAULT_SITE_TEXTS: SiteTextsConfig = {
   craftPillar2Desc:
     "Alma de acero templado integrada en el enfranque para garantizar soporte anatómico continuo.",
   craftCta: "Conocer la historia de nuestro taller",
+  catalogEyebrow: "Catálogo Oficial BRAVÍO",
+  catalogMenTitle: "Colección Sinaloa & Caballero",
+  catalogMenSubtitle:
+    "Siluetas western contemporáneas confeccionadas a mano en León, Guanajuato con construcción Goodyear Welt 360°.",
+  catalogWomenTitle: "Colección Dama BRAVÍO",
+  catalogWomenSubtitle:
+    "Diseño western femenino con carácter, elegancia sobria y construcción artesanal.",
+  filterLabel: "Filtrar por Piel:",
+  filterAll: "Todas las Pieles",
+  filterSuede: "Gamuza de Res",
+  filterCowhide: "Piel Vacuno",
+  filterExotic: "Grabados Exóticos",
 };
