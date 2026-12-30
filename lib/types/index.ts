@@ -274,6 +274,32 @@ export interface InventoryRecord {
   reorderLevel: number;
 }
 
+export type KardexMovementType =
+  | "produccion"
+  | "venta"
+  | "devolucion"
+  | "ajuste_positivo"
+  | "ajuste_negativo"
+  | "traspaso"
+  | "baja_agotado";
+
+export interface KardexEntry {
+  id: string;
+  folio: string;
+  timestamp: string;
+  sku: string;
+  productName: string;
+  size: string;
+  type: KardexMovementType;
+  direction: "entrada" | "salida" | "ajuste";
+  quantity: number;
+  previousStock: number;
+  newStock: number;
+  reference: string;
+  notes: string;
+  user: string;
+}
+
 export interface MercadoPagoConfigSettings {
   enabled: boolean;
   sandboxMode: boolean;

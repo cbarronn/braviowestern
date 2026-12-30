@@ -128,9 +128,14 @@ export default function AdminProductsPage() {
     rounding: "none" as "none" | "nearest_10" | "end_99",
   });
 
-  // Stock by Size Modal (Linked to Inventory)
+  // Stock by Size Modal (Linked to Inventory & Kárdex)
   const [stockModalProduct, setStockModalProduct] = useState<Product | null>(null);
   const [stockSizesMap, setStockSizesMap] = useState<Record<string, number>>({});
+  const [stockKardexType, setStockKardexType] = useState<
+    "produccion" | "devolucion" | "ajuste_positivo" | "ajuste_negativo" | "baja_agotado"
+  >("ajuste_positivo");
+  const [stockKardexRef, setStockKardexRef] = useState("");
+  const [stockKardexNotes, setStockKardexNotes] = useState("");
 
   // Media Explorer Modal
   const [explorerState, setExplorerState] = useState<{
@@ -374,10 +379,17 @@ export default function AdminProductsPage() {
       });
     }
     setStockSizesMap(map);
+    setStockKardexType("ajuste_positivo");
+    setStockKardexRef("");
+    setStockKardexNotes("");
   };
 
   const handleSaveStockBySize = async () => {
     if (!stockModalProduct) return;
+    if (!stockKardexNotes.trim()) {
+      showToast("Documenta el motivo del ajuste para registrarlo en el Kárdex.", "error");
+      return;
+    }
     setIsSaving(true);
     try {
       const res = await fetch("/api/admin/inventory", {
@@ -386,7 +398,9 @@ export default function AdminProductsPage() {
         body: JSON.stringify({
           sku: stockModalProduct.sku,
           sizesMap: stockSizesMap,
-          reason: "Ajuste de existencias por medida desde Catálogo",
+          type: stockKardexType,
+          reference: stockKardexRef.trim() || undefined,
+          notes: stockKardexNotes.trim(),
         }),
       });
       const data = await res.json();
@@ -397,8 +411,8 @@ export default function AdminProductsPage() {
       const total = Object.values(stockSizesMap).reduce((a, b) => a + Math.max(0, b), 0);
       showToast(
         total === 0
-          ? `${stockModalProduct.sku} marcado SIN EXISTENCIA en todas las tallas.`
-          : `Inventario de ${stockModalProduct.sku} actualizado (${total} pares disponibles).`
+          ? `${stockModalProduct.sku} marcado SIN EXISTENCIA y registrado en Kárdex.`
+          : `Inventario de ${stockModalProduct.sku} actualizado (${total} pares) y documentado en Kárdex.`
       );
       setStockModalProduct(null);
       fetchProducts();
@@ -1023,12 +1037,57 @@ export default function AdminProductsPage() {
               })}
             </div>
 
+            {/* Kárdex Documentation Fields */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[#B1C7D4]/40 text-xs">
+              <div>
+                <label className="block uppercase font-bold tracking-wider mb-1">
+                  Tipo de Movimiento (Kárdex) *
+                </label>
+                <select
+                  value={stockKardexType}
+                  onChange={(e) => setStockKardexType(e.target.value as any)}
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2 focus:outline-none focus:border-[#5E1C23]"
+                >
+                  <option value="produccion">Entrada por Producción / Taller (+)</option>
+                  <option value="devolucion">Entrada por Devolución / Cambio (+)</option>
+                  <option value="ajuste_positivo">Ajuste de Inventario Positivo (+)</option>
+                  <option value="ajuste_negativo">Ajuste Negativo / Merma (-)</option>
+                  <option value="baja_agotado">Marcar Sin Existencia (0)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block uppercase font-bold tracking-wider mb-1">
+                  Referencia / Lote / Folio
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej. LOTE-045, CONTEO-DIC, PED-102"
+                  value={stockKardexRef}
+                  onChange={(e) => setStockKardexRef(e.target.value)}
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2 font-mono focus:outline-none focus:border-[#5E1C23]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block uppercase font-bold tracking-wider mb-1">
+                  Motivo / Observaciones para el Kárdex (Obligatorio) *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ej. Ingreso de corrida nueva de taller / Conteo físico de bodega"
+                  value={stockKardexNotes}
+                  onChange={(e) => setStockKardexNotes(e.target.value)}
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2 focus:outline-none focus:border-[#5E1C23]"
+                />
+              </div>
+            </div>
+
             <div className="flex items-center justify-between pt-3 border-t border-[#B1C7D4]/40 text-xs">
               <Link
                 href="/admin/inventory"
                 className="text-[11px] font-bold text-[#5E1C23] hover:underline"
               >
-                Abrir Matriz Completa de Inventario →
+                Ver Libro Kárdex & Matriz Completa →
               </Link>
               <div className="flex gap-3">
                 <button
@@ -1044,7 +1103,7 @@ export default function AdminProductsPage() {
                   onClick={handleSaveStockBySize}
                   className="px-5 py-2 bg-[#5E1C23] hover:bg-[#47151a] disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider shadow-sm"
                 >
-                  {isSaving ? "Guardando..." : "Guardar Existencias"}
+                  {isSaving ? "Registrando..." : "Registrar en Kárdex"}
                 </button>
               </div>
             </div>
@@ -1381,87 +1440,28 @@ export default function AdminProductsPage() {
                 </div>
               </div>
 
-              {/* Main Image with Examinar */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block uppercase font-bold tracking-wider mb-1">Colección</label>
-                  <input
-                    type="text"
-                    value={createForm.collectionId}
-                    onChange={(e) => setCreateForm({ ...createForm, collectionId: e.target.value })}
-                    placeholder="sinaloa"
-                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 focus:outline-none focus:border-[#5E1C23]"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block uppercase font-bold tracking-wider mb-1">
-                    Imagen Principal
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      placeholder="/products/catalogo/... o sube desde tu equipo"
-                      value={createForm.featuredImage}
-                      onChange={(e) => setCreateForm({ ...createForm, featuredImage: e.target.value })}
-                      className="flex-1 bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 font-mono focus:outline-none focus:border-[#5E1C23]"
-                    />
-                    <input
-                      ref={createMainImgRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const urls = await uploadImages(e.target.files);
-                        if (urls[0]) setCreateForm((prev) => ({ ...prev, featuredImage: urls[0] }));
-                        e.target.value = "";
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={isUploadingImage}
-                      onClick={() => createMainImgRef.current?.click()}
-                      className="px-3 py-2 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5 flex-shrink-0"
-                      title="Subir imagen desde tu computadora"
-                    >
-                      <Upload size={13} />
-                      <span>{isUploadingImage ? "Subiendo..." : "Mi Equipo"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExplorerState({
-                          isOpen: true,
-                          mode: "single",
-                          target: "create_main",
-                          title: "Elegir Imagen Principal desde el Explorador",
-                        })
-                      }
-                      className="px-3 py-2 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5 flex-shrink-0"
-                      title="Explorar carpetas almacenadas en el servidor"
-                    >
-                      <FolderOpen size={13} className="text-[#5E1C23]" />
-                      <span>Explorador</span>
-                    </button>
-                  </div>
-                  {createForm.featuredImage && (
-                    <div className="mt-2 flex items-center gap-2">
-                      <img
-                        src={createForm.featuredImage}
-                        alt="Vista previa"
-                        className="w-12 h-14 object-contain border border-[#B1C7D4] bg-white p-0.5"
-                      />
-                      <span className="text-[10px] text-emerald-700 font-bold">Imagen lista</span>
-                    </div>
-                  )}
-                </div>
+              <div>
+                <label className="block uppercase font-bold tracking-wider mb-1">Colección</label>
+                <input
+                  type="text"
+                  value={createForm.collectionId}
+                  onChange={(e) => setCreateForm({ ...createForm, collectionId: e.target.value })}
+                  placeholder="sinaloa"
+                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 focus:outline-none focus:border-[#5E1C23]"
+                />
               </div>
 
-              {/* Extra 360 Images with Examinar múltiple */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="uppercase font-bold tracking-wider">
-                    Imágenes Adicionales para Visor 360° ({createForm.extraImages.length})
-                  </label>
+              {/* Unified Photo Gallery (Cover + 360° — single toolbar, no duplication) */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="uppercase font-bold tracking-wider block">
+                      Galería de Fotos (Portada + Visor 360°)
+                    </label>
+                    <span className="text-[10px] text-[#849AAD]">
+                      La primera foto marcada como <strong>Portada</strong> será la imagen principal; el resto giran en 360°.
+                    </span>
+                  </div>
                   <input
                     ref={createExtraImgsRef}
                     type="file"
@@ -1471,10 +1471,16 @@ export default function AdminProductsPage() {
                     onChange={async (e) => {
                       const urls = await uploadImages(e.target.files);
                       if (urls.length > 0) {
-                        setCreateForm((prev) => ({
-                          ...prev,
-                          extraImages: [...prev.extraImages, ...urls],
-                        }));
+                        setCreateForm((prev) => {
+                          const all = Array.from(
+                            new Set([prev.featuredImage, ...prev.extraImages, ...urls].filter(Boolean))
+                          );
+                          return {
+                            ...prev,
+                            featuredImage: all[0] || "",
+                            extraImages: all.slice(1),
+                          };
+                        });
                       }
                       e.target.value = "";
                     }}
@@ -1484,10 +1490,10 @@ export default function AdminProductsPage() {
                       type="button"
                       disabled={isUploadingImage}
                       onClick={() => createExtraImgsRef.current?.click()}
-                      className="px-3 py-1 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5 transition-colors"
+                      className="px-3 py-1.5 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
                     >
                       <ImagePlus size={12} />
-                      <span>Subir de Mi Equipo</span>
+                      <span>{isUploadingImage ? "Subiendo..." : "Subir de Mi Equipo"}</span>
                     </button>
                     <button
                       type="button"
@@ -1496,10 +1502,10 @@ export default function AdminProductsPage() {
                           isOpen: true,
                           mode: "multiple",
                           target: "create_extra",
-                          title: "Seleccionar Fotos 360° desde el Explorador",
+                          title: "Seleccionar Fotos del Modelo (Portada + 360°)",
                         })
                       }
-                      className="px-3 py-1 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5 transition-colors"
+                      className="px-3 py-1.5 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
                     >
                       <FolderOpen size={12} className="text-[#5E1C23]" />
                       <span>Explorador</span>
@@ -1507,31 +1513,67 @@ export default function AdminProductsPage() {
                   </div>
                 </div>
 
-                {createForm.extraImages.length > 0 ? (
-                  <div className="flex flex-wrap gap-2 p-2.5 bg-[#F4F7F9] border border-[#B1C7D4]/60">
-                    {createForm.extraImages.map((imgUrl, idx) => (
-                      <div key={`${imgUrl}-${idx}`} className="relative w-14 h-16 bg-white border border-[#B1C7D4] p-0.5">
-                        <img src={imgUrl} alt="" className="w-full h-full object-contain" />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCreateForm((prev) => ({
-                              ...prev,
-                              extraImages: prev.extraImages.filter((_, i) => i !== idx),
-                            }))
-                          }
-                          className="absolute -top-1.5 -right-1.5 bg-red-600 text-white rounded-full p-0.5 shadow"
-                        >
-                          <X size={10} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-[#849AAD] p-3 bg-[#F4F7F9] border border-dashed border-[#B1C7D4]">
-                    Puedes seleccionar varias fotos a la vez desde tu computadora para activar el giro 360°.
-                  </p>
-                )}
+                {(() => {
+                  const allImgs = [createForm.featuredImage, ...createForm.extraImages].filter(Boolean);
+                  if (allImgs.length === 0) {
+                    return (
+                      <p className="text-[11px] text-[#849AAD] p-3 bg-[#F4F7F9] border border-dashed border-[#B1C7D4]">
+                        Sube fotos desde tu equipo o selecciona una carpeta completa desde el Explorador.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="flex flex-wrap gap-2.5 p-3 bg-[#F4F7F9] border border-[#B1C7D4]/60">
+                      {allImgs.map((imgUrl, idx) => {
+                        const isCover = idx === 0;
+                        return (
+                          <div
+                            key={`${imgUrl}-${idx}`}
+                            className={`relative w-16 h-20 bg-white border-2 p-0.5 flex flex-col justify-between ${
+                              isCover ? "border-[#5E1C23]" : "border-[#B1C7D4]"
+                            }`}
+                          >
+                            <img src={imgUrl} alt="" className="w-full h-14 object-contain" />
+                            {isCover ? (
+                              <span className="text-[8px] text-center bg-[#5E1C23] text-white font-bold uppercase py-0.5">
+                                Portada
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const rest = allImgs.filter((_, i) => i !== idx);
+                                  setCreateForm((prev) => ({
+                                    ...prev,
+                                    featuredImage: imgUrl,
+                                    extraImages: rest,
+                                  }));
+                                }}
+                                className="text-[8px] text-center bg-[#F4F7F9] hover:bg-[#5E1C23] hover:text-white text-[#605246] font-bold uppercase py-0.5 transition-colors"
+                              >
+                                Hacer portada
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const remaining = allImgs.filter((_, i) => i !== idx);
+                                setCreateForm((prev) => ({
+                                  ...prev,
+                                  featuredImage: remaining[0] || "",
+                                  extraImages: remaining.slice(1),
+                                }));
+                              }}
+                              className="absolute -top-1.5 -right-1.5 bg-red-600 text-white rounded-full p-0.5 shadow"
+                            >
+                              <X size={10} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div>
@@ -1661,62 +1703,17 @@ export default function AdminProductsPage() {
                 </div>
               </div>
 
-              {/* Edit Main Image with Examinar */}
-              <div>
-                <label className="block uppercase font-bold tracking-wider mb-1">Imagen Principal</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={editForm.featuredImage}
-                    onChange={(e) => setEditForm({ ...editForm, featuredImage: e.target.value })}
-                    className="flex-1 bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 font-mono focus:outline-none focus:border-[#5E1C23]"
-                  />
-                  <input
-                    ref={editMainImgRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/avif"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const urls = await uploadImages(e.target.files);
-                      if (urls[0]) setEditForm((prev) => ({ ...prev, featuredImage: urls[0] }));
-                      e.target.value = "";
-                    }}
-                  />
-                  <button
-                    type="button"
-                    disabled={isUploadingImage}
-                    onClick={() => editMainImgRef.current?.click()}
-                    className="px-3 py-2 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
-                    title="Subir imagen desde tu computadora"
-                  >
-                    <Upload size={13} />
-                    <span>{isUploadingImage ? "Subiendo..." : "Mi Equipo"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExplorerState({
-                        isOpen: true,
-                        mode: "single",
-                        target: "edit_main",
-                        title: "Elegir Imagen Principal desde el Explorador",
-                      })
-                    }
-                    className="px-3 py-2 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
-                    title="Explorar carpetas almacenadas en el servidor"
-                  >
-                    <FolderOpen size={13} className="text-[#5E1C23]" />
-                    <span>Explorador</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Edit Extra 360 Images */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="uppercase font-bold tracking-wider">
-                    Galería 360° Adicional ({editForm.extraImages.length})
-                  </label>
+              {/* Unified Edit Photo Gallery (Cover + 360° — single toolbar, no duplication) */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="uppercase font-bold tracking-wider block">
+                      Galería de Fotos (Portada + Visor 360°)
+                    </label>
+                    <span className="text-[10px] text-[#849AAD]">
+                      Haz clic en <strong>Hacer portada</strong> en cualquier foto para elegir la imagen principal.
+                    </span>
+                  </div>
                   <input
                     ref={editExtraImgsRef}
                     type="file"
@@ -1726,10 +1723,16 @@ export default function AdminProductsPage() {
                     onChange={async (e) => {
                       const urls = await uploadImages(e.target.files);
                       if (urls.length > 0) {
-                        setEditForm((prev) => ({
-                          ...prev,
-                          extraImages: [...prev.extraImages, ...urls],
-                        }));
+                        setEditForm((prev) => {
+                          const all = Array.from(
+                            new Set([prev.featuredImage, ...prev.extraImages, ...urls].filter(Boolean))
+                          );
+                          return {
+                            ...prev,
+                            featuredImage: all[0] || "",
+                            extraImages: all.slice(1),
+                          };
+                        });
                       }
                       e.target.value = "";
                     }}
@@ -1739,10 +1742,10 @@ export default function AdminProductsPage() {
                       type="button"
                       disabled={isUploadingImage}
                       onClick={() => editExtraImgsRef.current?.click()}
-                      className="px-3 py-1 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
+                      className="px-3 py-1.5 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
                     >
                       <ImagePlus size={12} />
-                      <span>Subir de Mi Equipo</span>
+                      <span>{isUploadingImage ? "Subiendo..." : "Subir de Mi Equipo"}</span>
                     </button>
                     <button
                       type="button"
@@ -1751,37 +1754,78 @@ export default function AdminProductsPage() {
                           isOpen: true,
                           mode: "multiple",
                           target: "edit_extra",
-                          title: "Agregar Fotos 360° desde el Explorador",
+                          title: "Agregar Fotos del Modelo (Portada + 360°)",
                         })
                       }
-                      className="px-3 py-1 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
+                      className="px-3 py-1.5 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[#605246] font-bold uppercase text-[10px] tracking-wider inline-flex items-center gap-1.5"
                     >
                       <FolderOpen size={12} className="text-[#5E1C23]" />
                       <span>Explorador</span>
                     </button>
                   </div>
                 </div>
-                {editForm.extraImages.length > 0 && (
-                  <div className="flex flex-wrap gap-2 p-2.5 bg-[#F4F7F9] border border-[#B1C7D4]/60">
-                    {editForm.extraImages.map((imgUrl, idx) => (
-                      <div key={`${imgUrl}-${idx}`} className="relative w-14 h-16 bg-white border border-[#B1C7D4] p-0.5">
-                        <img src={imgUrl} alt="" className="w-full h-full object-contain" />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditForm((prev) => ({
-                              ...prev,
-                              extraImages: prev.extraImages.filter((_, i) => i !== idx),
-                            }))
-                          }
-                          className="absolute -top-1.5 -right-1.5 bg-red-600 text-white rounded-full p-0.5 shadow"
-                        >
-                          <X size={10} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+
+                {(() => {
+                  const allImgs = [editForm.featuredImage, ...editForm.extraImages].filter(Boolean);
+                  if (allImgs.length === 0) {
+                    return (
+                      <p className="text-[11px] text-[#849AAD] p-3 bg-[#F4F7F9] border border-dashed border-[#B1C7D4]">
+                        Sin fotos asignadas. Sube desde tu equipo o selecciona desde el Explorador.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="flex flex-wrap gap-2.5 p-3 bg-[#F4F7F9] border border-[#B1C7D4]/60">
+                      {allImgs.map((imgUrl, idx) => {
+                        const isCover = idx === 0;
+                        return (
+                          <div
+                            key={`${imgUrl}-${idx}`}
+                            className={`relative w-16 h-20 bg-white border-2 p-0.5 flex flex-col justify-between ${
+                              isCover ? "border-[#5E1C23]" : "border-[#B1C7D4]"
+                            }`}
+                          >
+                            <img src={imgUrl} alt="" className="w-full h-14 object-contain" />
+                            {isCover ? (
+                              <span className="text-[8px] text-center bg-[#5E1C23] text-white font-bold uppercase py-0.5">
+                                Portada
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const rest = allImgs.filter((_, i) => i !== idx);
+                                  setEditForm((prev) => ({
+                                    ...prev,
+                                    featuredImage: imgUrl,
+                                    extraImages: rest,
+                                  }));
+                                }}
+                                className="text-[8px] text-center bg-[#F4F7F9] hover:bg-[#5E1C23] hover:text-white text-[#605246] font-bold uppercase py-0.5 transition-colors"
+                              >
+                                Hacer portada
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const remaining = allImgs.filter((_, i) => i !== idx);
+                                setEditForm((prev) => ({
+                                  ...prev,
+                                  featuredImage: remaining[0] || "",
+                                  extraImages: remaining.slice(1),
+                                }));
+                              }}
+                              className="absolute -top-1.5 -right-1.5 bg-red-600 text-white rounded-full p-0.5 shadow"
+                            >
+                              <X size={10} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div>
@@ -2068,22 +2112,30 @@ export default function AdminProductsPage() {
         onClose={() => setExplorerState((prev) => ({ ...prev, isOpen: false }))}
         onSelect={(urls) => {
           if (urls.length === 0) return;
-          if (explorerState.target === "create_main") {
-            setCreateForm((prev) => ({ ...prev, featuredImage: urls[0] }));
-          } else if (explorerState.target === "create_extra") {
-            setCreateForm((prev) => ({
-              ...prev,
-              extraImages: Array.from(new Set([...prev.extraImages, ...urls])),
-            }));
-          } else if (explorerState.target === "edit_main") {
-            setEditForm((prev) => ({ ...prev, featuredImage: urls[0] }));
-          } else if (explorerState.target === "edit_extra") {
-            setEditForm((prev) => ({
-              ...prev,
-              extraImages: Array.from(new Set([...prev.extraImages, ...urls])),
-            }));
+          if (explorerState.target === "create_extra" || explorerState.target === "create_main") {
+            setCreateForm((prev) => {
+              const all = Array.from(
+                new Set([prev.featuredImage, ...prev.extraImages, ...urls].filter(Boolean))
+              );
+              return {
+                ...prev,
+                featuredImage: all[0] || "",
+                extraImages: all.slice(1),
+              };
+            });
+          } else if (explorerState.target === "edit_extra" || explorerState.target === "edit_main") {
+            setEditForm((prev) => {
+              const all = Array.from(
+                new Set([prev.featuredImage, ...prev.extraImages, ...urls].filter(Boolean))
+              );
+              return {
+                ...prev,
+                featuredImage: all[0] || "",
+                extraImages: all.slice(1),
+              };
+            });
           }
-          showToast(`${urls.length} imagen(es) seleccionada(s) del explorador.`);
+          showToast(`${urls.length} imagen(es) agregada(s) a la galería.`);
         }}
       />
     </div>

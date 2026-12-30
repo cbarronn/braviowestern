@@ -14,6 +14,8 @@ import {
   Coupon, 
   AdminUser, 
   InventoryRecord,
+  KardexEntry,
+  KardexMovementType,
   PaymentSettings,
   NewsletterSubscriber,
   NewsletterCampaignRecord
@@ -476,6 +478,8 @@ class MockDatabase {
     },
   ];
   private newsletterCampaigns: NewsletterCampaignRecord[] = [];
+  private kardexEntries: KardexEntry[] = [];
+  private kardexSeq = 1;
 
   // Media
   getMedia(folder?: VirtualFolder, query?: string): MediaItem[] {
@@ -657,18 +661,56 @@ class MockDatabase {
       }
     }
 
+    // Automatically deduct inventory and document Kárdex (Salida por Venta)
+    if (Array.isArray(newOrder.items)) {
+      for (const item of newOrder.items) {
+        try {
+          this.recordKardexMovement({
+            sku: item.sku || item.productId,
+            size: item.size,
+            type: "venta",
+            quantity: item.quantity || 1,
+            reference: newOrder.orderNumber,
+            notes: `Venta en línea · Cliente: ${newOrder.customer?.firstName || ""} ${newOrder.customer?.lastName || ""}`.trim(),
+            user: "Sistema Checkout",
+          });
+        } catch {
+          // Do not block order creation if SKU isn't in catalog
+        }
+      }
+    }
+
     return newOrder;
   }
 
   updateOrderStatus(orderId: string, status: Order["status"], carrier?: string, trackingNumber?: string): Order | null {
     const order = this.orders.find(o => o.id === orderId || o.orderNumber === orderId);
     if (!order) return null;
+    const prevStatus = order.status;
     order.status = status;
     if (carrier) order.carrier = carrier;
     if (trackingNumber) {
       order.trackingNumber = trackingNumber;
       order.trackingUrl = `/rastreo?orderId=${order.orderNumber}`;
     }
+
+    // Return stock to inventory via Kárdex if order transitions to cancelled
+    if (status === "cancelled" && prevStatus !== "cancelled" && Array.isArray(order.items)) {
+      for (const item of order.items) {
+        try {
+          this.recordKardexMovement({
+            sku: item.sku || item.productId,
+            size: item.size,
+            type: "devolucion",
+            quantity: item.quantity || 1,
+            reference: order.orderNumber,
+            notes: `Reingreso automático por cancelación de pedido #${order.orderNumber}`,
+            user: "Sistema Pedidos",
+          });
+        } catch {}
+      }
+    }
+
     this.addAudit("ORDER_STATUS_UPDATE", "Order", order.id, `Pedido #${order.orderNumber} cambió a estado ${status}`);
     return order;
   }
@@ -878,36 +920,157 @@ class MockDatabase {
     });
   }
 
-  updateStock(sku: string, size: string, newPhysical: number, reason: string): boolean {
-    const product = this.products.find(p => p.sku === sku || p.id === sku);
-    if (!product) return false;
-    const targetKey = this.normalizeSizeKey(size);
-    const cleanQty = Math.max(0, Math.floor(Number(newPhysical)));
-    const vIdx = product.variants.findIndex(v => this.normalizeSizeKey(v.size) === targetKey);
+  getKardex(filters?: { sku?: string; type?: string; query?: string }): KardexEntry[] {
+    let list = [...this.kardexEntries];
+    if (filters?.sku) {
+      const s = filters.sku.toLowerCase();
+      list = list.filter((e) => e.sku.toLowerCase() === s);
+    }
+    if (filters?.type && filters.type !== "all") {
+      list = list.filter((e) => e.type === filters.type);
+    }
+    if (filters?.query) {
+      const q = filters.query.toLowerCase();
+      list = list.filter(
+        (e) =>
+          e.folio.toLowerCase().includes(q) ||
+          e.sku.toLowerCase().includes(q) ||
+          e.productName.toLowerCase().includes(q) ||
+          e.reference.toLowerCase().includes(q) ||
+          e.notes.toLowerCase().includes(q) ||
+          e.user.toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }
+
+  recordKardexMovement(params: {
+    sku: string;
+    size: string;
+    type: KardexMovementType;
+    quantity?: number;
+    newPhysical?: number;
+    reference?: string;
+    notes: string;
+    user?: string;
+  }): KardexEntry | null {
+    const product = this.products.find(
+      (p) => p.sku.toLowerCase() === params.sku.toLowerCase() || p.id === params.sku
+    );
+    if (!product) return null;
+
+    const targetKey = this.normalizeSizeKey(params.size);
+    const vIdx = product.variants.findIndex(
+      (v) => this.normalizeSizeKey(v.size) === targetKey
+    );
+    const previousStock = vIdx > -1 ? Math.max(0, Number(product.variants[vIdx].stock) || 0) : 0;
+
+    let newStock = previousStock;
+    let direction: "entrada" | "salida" | "ajuste" = "ajuste";
+
+    if (params.type === "baja_agotado") {
+      newStock = 0;
+      direction = "salida";
+    } else if (params.newPhysical !== undefined && Number.isFinite(params.newPhysical)) {
+      newStock = Math.max(0, Math.floor(Number(params.newPhysical)));
+      direction = newStock > previousStock ? "entrada" : newStock < previousStock ? "salida" : "ajuste";
+    } else {
+      const qty = Math.max(0, Math.floor(Number(params.quantity) || 0));
+      if (params.type === "produccion" || params.type === "devolucion" || params.type === "ajuste_positivo") {
+        newStock = previousStock + qty;
+        direction = "entrada";
+      } else {
+        newStock = Math.max(0, previousStock - qty);
+        direction = "salida";
+      }
+    }
+
+    const signedDelta = newStock - previousStock;
+
     if (vIdx > -1) {
-      product.variants[vIdx].stock = cleanQty;
+      product.variants[vIdx].stock = newStock;
     } else {
       product.variants.push({
         size: `${targetKey} MX`,
-        stock: cleanQty,
+        stock: newStock,
         sku: `${product.sku}-${targetKey.replace(".", "")}`,
       });
     }
+
     const totalStock = product.variants.reduce((acc, v) => acc + Math.max(0, v.stock), 0);
     product.available = product.status === "active" && totalStock > 0;
+
+    const year = new Date().getFullYear();
+    const folio = `KDX-${year}-${String(this.kardexSeq++).padStart(4, "0")}`;
+    const entry: KardexEntry = {
+      id: `kdx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      folio,
+      timestamp: new Date().toISOString(),
+      sku: product.sku,
+      productName: product.name,
+      size: `${targetKey} MX`,
+      type: params.type,
+      direction,
+      quantity: signedDelta,
+      previousStock,
+      newStock,
+      reference: (params.reference || "").trim() || folio,
+      notes: (params.notes || "").trim() || "Movimiento de inventario",
+      user: (params.user || "").trim() || "Administrador",
+    };
+
+    this.kardexEntries.unshift(entry);
     this.addAudit(
-      "STOCK_ADJUSTMENT",
+      "KARDEX_MOVEMENT",
       "Inventory",
       product.sku,
-      `Ajuste de inventario en talla ${targetKey} MX a ${cleanQty} pares. Motivo: ${reason}`
+      `[${folio}] ${params.type.toUpperCase()} · Talla ${targetKey} MX: ${previousStock} → ${newStock} (${signedDelta >= 0 ? "+" : ""}${signedDelta}). Ref: ${entry.reference}. ${entry.notes}`
     );
-    return true;
+
+    return entry;
+  }
+
+  updateStock(
+    sku: string,
+    size: string,
+    newPhysical: number,
+    reason: string,
+    type?: KardexMovementType,
+    reference?: string,
+    user?: string
+  ): boolean {
+    const product = this.products.find(p => p.sku === sku || p.id === sku);
+    if (!product) return false;
+    const targetKey = this.normalizeSizeKey(size);
+    const vIdx = product.variants.findIndex(v => this.normalizeSizeKey(v.size) === targetKey);
+    const prev = vIdx > -1 ? Math.max(0, Number(product.variants[vIdx].stock) || 0) : 0;
+    const inferredType: KardexMovementType =
+      type ||
+      (newPhysical === 0
+        ? "baja_agotado"
+        : newPhysical > prev
+        ? "ajuste_positivo"
+        : "ajuste_negativo");
+
+    const entry = this.recordKardexMovement({
+      sku: product.sku,
+      size: targetKey,
+      type: inferredType,
+      newPhysical,
+      reference,
+      notes: reason,
+      user,
+    });
+    return Boolean(entry);
   }
 
   updateProductVariantsStock(
     idOrSku: string,
     sizesMap: Record<string, number>,
-    reason = "Actualización de tallas desde catálogo"
+    reason = "Actualización de tallas desde catálogo",
+    type?: KardexMovementType,
+    reference?: string,
+    user?: string
   ): Product | null {
     const product = this.products.find(p => p.id === idOrSku || p.sku === idOrSku);
     if (!product) return null;
@@ -916,26 +1079,28 @@ class MockDatabase {
       const targetKey = this.normalizeSizeKey(rawSize);
       const cleanQty = Math.max(0, Math.floor(Number(rawQty) || 0));
       const vIdx = product.variants.findIndex(v => this.normalizeSizeKey(v.size) === targetKey);
-      if (vIdx > -1) {
-        product.variants[vIdx].stock = cleanQty;
-      } else {
-        product.variants.push({
-          size: `${targetKey} MX`,
-          stock: cleanQty,
-          sku: `${product.sku}-${targetKey.replace(".", "")}`,
-        });
-      }
+      const prev = vIdx > -1 ? Math.max(0, Number(product.variants[vIdx].stock) || 0) : 0;
+      if (cleanQty === prev && vIdx > -1) continue; // Only log actual changes
+
+      const resolvedType: KardexMovementType =
+        type ||
+        (cleanQty === 0
+          ? "baja_agotado"
+          : cleanQty > prev
+          ? "ajuste_positivo"
+          : "ajuste_negativo");
+
+      this.recordKardexMovement({
+        sku: product.sku,
+        size: targetKey,
+        type: resolvedType,
+        newPhysical: cleanQty,
+        reference,
+        notes: reason,
+        user,
+      });
     }
 
-    const totalStock = product.variants.reduce((acc, v) => acc + Math.max(0, v.stock), 0);
-    product.available = product.status === "active" && totalStock > 0;
-
-    this.addAudit(
-      "STOCK_BULK_SIZE_UPDATE",
-      "Inventory",
-      product.sku,
-      `${reason}. Stock total actual: ${totalStock} pares.`
-    );
     return product;
   }
 
