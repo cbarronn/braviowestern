@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminCredentials, createTwoFactorChallenge } from "@/lib/auth/admin-auth";
 import { db } from "@/lib/data/mock-db";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(req: NextRequest) {
   try {
+    await db.refreshFromStorage();
     const { username, password } = await req.json();
 
     if (!username || !password) {

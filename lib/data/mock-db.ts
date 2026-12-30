@@ -2852,17 +2852,69 @@ class MockDatabase {
     }
   }
 
+  private mergeAppendOnlyFromCloud(snap: PersistedDbSnapshot) {
+    if (Array.isArray(snap.pageVisits)) {
+      const visitMap = new Map<string, (typeof this.pageVisits)[number]>();
+      for (const v of snap.pageVisits) {
+        if (v?.visitId) visitMap.set(v.visitId, v);
+      }
+      for (const v of this.pageVisits) {
+        if (!v?.visitId) continue;
+        const existing = visitMap.get(v.visitId);
+        if (!existing) {
+          visitMap.set(v.visitId, v);
+        } else {
+          visitMap.set(v.visitId, {
+            ...existing,
+            ...v,
+            durationSeconds: Math.max(existing.durationSeconds || 0, v.durationSeconds || 0),
+          });
+        }
+      }
+      this.pageVisits = Array.from(visitMap.values())
+        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+        .slice(0, 10000);
+    }
+    if (Array.isArray(snap.productInteractions)) {
+      const piMap = new Map<string, (typeof this.productInteractions)[number]>();
+      for (const item of snap.productInteractions) {
+        if (item?.id) piMap.set(item.id, item);
+      }
+      for (const item of this.productInteractions) {
+        if (item?.id) piMap.set(item.id, item);
+      }
+      this.productInteractions = Array.from(piMap.values())
+        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+        .slice(0, 10000);
+    }
+    if (Array.isArray(snap.adminPresence)) {
+      const presMap = new Map<string, (typeof this.adminPresence)[number]>();
+      for (const p of snap.adminPresence) {
+        if (p?.email) presMap.set(p.email.toLowerCase(), p);
+      }
+      for (const p of this.adminPresence) {
+        if (!p?.email) continue;
+        const key = p.email.toLowerCase();
+        const existing = presMap.get(key);
+        if (!existing || new Date(p.lastSeen).getTime() >= new Date(existing.lastSeen).getTime()) {
+          presMap.set(key, p);
+        }
+      }
+      this.adminPresence = Array.from(presMap.values()).slice(0, 50);
+    }
+  }
+
   async flushPersist(): Promise<void> {
     if (this.persistTimer) {
       clearTimeout(this.persistTimer);
       this.persistTimer = null;
     }
-    // Merge latest cloud snapshot before writing so concurrent serverless instances never erase visits/history
+    // Merge append-only visits/interactions/presence from cloud without overwriting freshly mutated users/passwords/expenses
     if (getBlobToken()) {
       try {
         const cloud = await loadCloudSnapshot();
         if (cloud) {
-          this.applySnapshot(cloud);
+          this.mergeAppendOnlyFromCloud(cloud);
         }
       } catch {}
     }

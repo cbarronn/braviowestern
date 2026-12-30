@@ -4,6 +4,8 @@ import { db } from "@/lib/data/mock-db";
 import { AdminUser } from "@/lib/types";
 import { sendEmail } from "@/lib/email/send";
 
+export const dynamic = "force-dynamic";
+
 function generateSecurePassword(length = 12): string {
   const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   const lower = "abcdefghijkmnopqrstuvwxyz";
@@ -95,6 +97,7 @@ async function sendPasswordEmail(
 
 export async function GET() {
   try {
+    await db.refreshFromStorage();
     const users = db.getAdminUsers().map((u) => ({
       ...u,
       hasCustomPassword: db.hasCustomPassword(u.id),
@@ -107,6 +110,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    await db.refreshFromStorage();
     const body = await req.json();
     const { name, email, role, isActive, password, sendWelcomeEmail } = body;
 
@@ -136,6 +140,7 @@ export async function POST(req: NextRequest) {
       isActive: isActive ?? true,
       password: initialPassword,
     });
+    await db.flushPersist();
 
     let emailSent = false;
     if (sendWelcomeEmail) {
@@ -161,6 +166,7 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
+    await db.refreshFromStorage();
     const body = await req.json();
     const { id, name, email, role, isActive, password, sendEmailNotification } = body;
 
@@ -187,6 +193,7 @@ export async function PUT(req: NextRequest) {
     if (!updated) {
       return NextResponse.json({ error: "Usuario no encontrado." }, { status: 404 });
     }
+    await db.flushPersist();
 
     let emailSent = false;
     if (cleanPassword && sendEmailNotification) {
@@ -208,6 +215,7 @@ export async function PUT(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    await db.refreshFromStorage();
     const body = await req.json();
     const {
       id,
@@ -244,6 +252,7 @@ export async function PATCH(req: NextRequest) {
       if (!updated) {
         return NextResponse.json({ error: "Usuario no encontrado." }, { status: 404 });
       }
+      await db.flushPersist();
 
       let emailSent = false;
       if (sendEmailNotification) {
@@ -264,16 +273,19 @@ export async function PATCH(req: NextRequest) {
 
     if (role !== undefined && !toggleStatus && name === undefined && email === undefined) {
       const updated = db.updateUserRole(id, role);
+      await db.flushPersist();
       return NextResponse.json({ success: true, user: updated });
     }
 
     if (toggleStatus) {
       const updated = db.toggleUserStatus(id);
+      await db.flushPersist();
       return NextResponse.json({ success: true, user: updated });
     }
 
     // Generic update
     const updated = db.updateAdminUser(id, { name, email, role, isActive });
+    await db.flushPersist();
     return NextResponse.json({ success: true, user: updated });
   } catch (error: any) {
     return NextResponse.json({ error: error.message || "Error al actualizar usuario." }, { status: 400 });
@@ -282,6 +294,7 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    await db.refreshFromStorage();
     const { searchParams } = new URL(req.url);
     let id = searchParams.get("id");
 
@@ -295,6 +308,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     db.deleteAdminUser(id);
+    await db.flushPersist();
     return NextResponse.json({ success: true, message: "Usuario eliminado correctamente." });
   } catch (error: any) {
     return NextResponse.json(
