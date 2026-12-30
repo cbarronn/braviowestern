@@ -26,6 +26,9 @@ package-lock.json
 # Vercel
 .vercel
 
+# Local runtime state
+.data/
+
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts

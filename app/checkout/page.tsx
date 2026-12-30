@@ -28,6 +28,11 @@ export default function CheckoutPage() {
     state: "Guanajuato",
     zipCode: "",
     notes: "",
+    requiresInvoice: false,
+    rfc: "",
+    razonSocial: "",
+    regimenFiscal: "601 - General de Ley Personas Morales",
+    usoCfdi: "G03 - Gastos en general",
   });
 
   const [paymentMethod, setPaymentMethod] = useState<"mercadopago" | "transferencia">("mercadopago");
@@ -324,6 +329,89 @@ export default function CheckoutPage() {
                   className="w-full bg-white border border-[#B1C7D4]/70 px-3.5 py-2.5 text-sm text-[#605246] placeholder-[#849AAD]/60 focus:outline-none focus:border-[#5E1C23] focus:ring-1 focus:ring-[#5E1C23] transition-colors font-mono"
                 />
               </div>
+            </div>
+
+            {/* Optional CFDI Invoice Billing Data */}
+            <div className="pt-4 border-t border-[#B1C7D4]/30 space-y-3">
+              <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formData.requiresInvoice}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, requiresInvoice: e.target.checked }))
+                  }
+                  className="accent-[#5E1C23] w-4 h-4"
+                />
+                <span className="text-xs font-[SpaceGrotesk] font-bold uppercase tracking-wider text-[#605246]">
+                  Requiero Factura Electrónica (CFDI 4.0)
+                </span>
+              </label>
+
+              {formData.requiresInvoice && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-[#F4F7F9] border border-[#B1C7D4]/60">
+                  <div>
+                    <label className="block text-[10px] uppercase font-[SpaceGrotesk] font-bold tracking-wider text-[#605246] mb-1">
+                      RFC *
+                    </label>
+                    <input
+                      required={formData.requiresInvoice}
+                      type="text"
+                      name="rfc"
+                      value={formData.rfc}
+                      onChange={(e) =>
+                        setFormData((prev) => ({ ...prev, rfc: e.target.value.toUpperCase() }))
+                      }
+                      placeholder="XAXX010101000"
+                      className="w-full bg-white border border-[#B1C7D4] px-3 py-2 text-xs font-mono uppercase focus:outline-none focus:border-[#5E1C23]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase font-[SpaceGrotesk] font-bold tracking-wider text-[#605246] mb-1">
+                      Razón Social / Nombre Fiscal *
+                    </label>
+                    <input
+                      required={formData.requiresInvoice}
+                      type="text"
+                      name="razonSocial"
+                      value={formData.razonSocial}
+                      onChange={handleChange}
+                      placeholder="Nombre o Empresa tal como aparece en CSF"
+                      className="w-full bg-white border border-[#B1C7D4] px-3 py-2 text-xs focus:outline-none focus:border-[#5E1C23]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase font-[SpaceGrotesk] font-bold tracking-wider text-[#605246] mb-1">
+                      Régimen Fiscal
+                    </label>
+                    <select
+                      name="regimenFiscal"
+                      value={formData.regimenFiscal}
+                      onChange={handleChange}
+                      className="w-full bg-white border border-[#B1C7D4] px-3 py-2 text-xs focus:outline-none focus:border-[#5E1C23]"
+                    >
+                      <option value="612 - Personas Físicas con Actividades Empresariales">612 - Personas Físicas Act. Empresarial</option>
+                      <option value="626 - Régimen Simplificado de Confianza (RESICO)">626 - RESICO</option>
+                      <option value="601 - General de Ley Personas Morales">601 - General de Ley Personas Morales</option>
+                      <option value="605 - Sueldos y Salarios">605 - Sueldos y Salarios</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase font-[SpaceGrotesk] font-bold tracking-wider text-[#605246] mb-1">
+                      Uso de CFDI
+                    </label>
+                    <select
+                      name="usoCfdi"
+                      value={formData.usoCfdi}
+                      onChange={handleChange}
+                      className="w-full bg-white border border-[#B1C7D4] px-3 py-2 text-xs focus:outline-none focus:border-[#5E1C23]"
+                    >
+                      <option value="G03 - Gastos en general">G03 - Gastos en general</option>
+                      <option value="G01 - Adquisición de mercancías">G01 - Adquisición de mercancías</option>
+                      <option value="S01 - Sin efectos fiscales">S01 - Sin efectos fiscales</option>
+                    </select>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Payment Method Selector */}

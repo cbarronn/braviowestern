@@ -1,4 +1,10 @@
 import crypto from "crypto";
+import {
+  loadLocalSnapshotSync,
+  loadCloudSnapshot,
+  persistSnapshot,
+  PersistedDbSnapshot,
+} from "@/lib/db/persistence";
 import { 
   MediaItem, 
   AudioTrack, 
@@ -516,6 +522,7 @@ class MockDatabase {
     if (this.pageVisits.length > 5000) {
       this.pageVisits.length = 5000;
     }
+    this.schedulePersist();
   }
 
   updateVisitDuration(visitId: string, durationSeconds: number): void {
@@ -727,6 +734,12 @@ class MockDatabase {
     return newOrder;
   }
 
+  getOrderById(idOrOrderNumber: string): Order | undefined {
+    return this.orders.find(
+      (o) => o.id === idOrOrderNumber || o.orderNumber === idOrOrderNumber
+    );
+  }
+
   updateOrderStatus(orderId: string, status: Order["status"], carrier?: string, trackingNumber?: string): Order | null {
     const order = this.orders.find(o => o.id === orderId || o.orderNumber === orderId);
     if (!order) return null;
@@ -757,6 +770,17 @@ class MockDatabase {
 
     this.addAudit("ORDER_STATUS_UPDATE", "Order", order.id, `Pedido #${order.orderNumber} cambió a estado ${status}`);
     return order;
+  }
+
+  updateOrderPayment(
+    orderId: string,
+    payment: { status: Order["status"]; paymentId?: string; paymentStatus?: string }
+  ): Order | null {
+    const order = this.orders.find(o => o.id === orderId || o.orderNumber === orderId);
+    if (!order) return null;
+    if (payment.paymentId) order.paymentId = payment.paymentId;
+    if (payment.paymentStatus) order.paymentStatus = payment.paymentStatus;
+    return this.updateOrderStatus(order.id, payment.status);
   }
 
   // Products CRUD & Idempotent Sync
@@ -1797,6 +1821,73 @@ class MockDatabase {
     return [...this.auditLogs].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
+  private persistTimer: NodeJS.Timeout | null = null;
+  private hydratedFromCloud = false;
+
+  constructor() {
+    const local = loadLocalSnapshotSync();
+    if (local) {
+      this.applySnapshot(local);
+    }
+    if (process.env.BLOB_READ_WRITE_TOKEN) {
+      this.hydrateFromCloud().catch(() => {});
+    }
+  }
+
+  private applySnapshot(snap: PersistedDbSnapshot) {
+    if (Array.isArray(snap.orders)) this.orders = snap.orders;
+    if (Array.isArray(snap.products) && snap.products.length > 0) this.products = snap.products;
+    if (Array.isArray(snap.customers)) this.customers = snap.customers;
+    if (Array.isArray(snap.coupons) && snap.coupons.length > 0) this.coupons = snap.coupons;
+    if (Array.isArray(snap.adminUsers) && snap.adminUsers.length > 0) this.adminUsers = snap.adminUsers;
+    if (Array.isArray(snap.userPasswords) && snap.userPasswords.length > 0) {
+      this.userPasswords = new Map(snap.userPasswords);
+    }
+    if (Array.isArray(snap.newsletterSubscribers)) this.newsletterSubscribers = snap.newsletterSubscribers;
+    if (Array.isArray(snap.newsletterCampaigns)) this.newsletterCampaigns = snap.newsletterCampaigns;
+    if (Array.isArray(snap.kardexEntries)) this.kardexEntries = snap.kardexEntries;
+    if (typeof snap.kardexSeq === "number" && snap.kardexSeq > 0) this.kardexSeq = snap.kardexSeq;
+    if (Array.isArray(snap.pageVisits)) this.pageVisits = snap.pageVisits;
+    if (Array.isArray(snap.auditLogs)) this.auditLogs = snap.auditLogs;
+    if (snap.paymentSettings) this.paymentSettings = snap.paymentSettings;
+  }
+
+  async hydrateFromCloud(): Promise<void> {
+    if (this.hydratedFromCloud || !process.env.BLOB_READ_WRITE_TOKEN) return;
+    this.hydratedFromCloud = true;
+    const cloud = await loadCloudSnapshot();
+    if (cloud) {
+      this.applySnapshot(cloud);
+    }
+  }
+
+  private buildSnapshot(): PersistedDbSnapshot {
+    return {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      orders: this.orders,
+      products: this.products,
+      customers: this.customers,
+      coupons: this.coupons,
+      adminUsers: this.adminUsers,
+      userPasswords: Array.from(this.userPasswords.entries()),
+      newsletterSubscribers: this.newsletterSubscribers,
+      newsletterCampaigns: this.newsletterCampaigns,
+      kardexEntries: this.kardexEntries,
+      kardexSeq: this.kardexSeq,
+      pageVisits: this.pageVisits,
+      auditLogs: this.auditLogs,
+      paymentSettings: this.paymentSettings,
+    };
+  }
+
+  private schedulePersist() {
+    if (this.persistTimer) clearTimeout(this.persistTimer);
+    this.persistTimer = setTimeout(() => {
+      persistSnapshot(this.buildSnapshot()).catch(() => {});
+    }, 150);
+  }
+
   addAudit(action: string, entity: string, entityId: string, details: string, user = "Admin / Marketing") {
     const log: AuditLog = {
       id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -1809,6 +1900,7 @@ class MockDatabase {
     };
     this.auditLogs.unshift(log);
     if (this.auditLogs.length > 500) this.auditLogs.pop();
+    this.schedulePersist();
   }
 }
 

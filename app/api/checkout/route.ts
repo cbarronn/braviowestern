@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Faltan datos de envío requeridos" }, { status: 400 });
     }
 
-    // Save order in Database
+    // Save order in Database (both MP and SPEI start as pending_payment until confirmed)
     const order = db.createOrder({
       customer,
       items,
@@ -24,9 +24,47 @@ export async function POST(req: NextRequest) {
       shipping,
       discount: discount || 0,
       total,
-      status: paymentMethod === "mercadopago" ? "pending_payment" : "paid",
+      status: "pending_payment",
       paymentMethod,
+      paymentStatus: "pending",
     });
+
+    // Check if any ordered size dropped to low stock (<= 2) or out of stock (0) -> alert operations
+    try {
+      const lowStockAlerts: string[] = [];
+      for (const it of items) {
+        const prod = db.getProductById(it.sku || it.productId);
+        if (!prod) continue;
+        const cleanSz = String(it.size || "").replace(/\s*MX$/i, "").trim();
+        const variant = prod.variants.find(
+          (v) => v.size.replace(/\s*MX$/i, "").trim() === cleanSz
+        );
+        if (variant && variant.stock <= 2) {
+          lowStockAlerts.push(
+            `<li><strong>${prod.sku} (${prod.name})</strong> · Talla <strong>${variant.size}</strong> → Quedan <strong style="color:${variant.stock === 0 ? "#dc2626" : "#b45309"}">${variant.stock} pares</strong></li>`
+          );
+        }
+      }
+      if (lowStockAlerts.length > 0) {
+        const opsEmail =
+          db.getPaymentSettings().spei?.notificationEmail || "cbarron@ti-boot.com";
+        await sendEmail({
+          from: "BRAVÍO Control <hola@braviowestern.com.mx>",
+          to: opsEmail,
+          subject: `⚠️ Alerta de Stock Bajo / Agotado tras Pedido #${order.orderNumber}`,
+          html: `
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #B1C7D4; padding: 28px;">
+              <h2 style="color: #5E1C23; margin: 0 0 10px 0; text-transform: uppercase;">Alerta de Inventario · Taller León</h2>
+              <p style="color: #605246; font-size: 13px;">Tras registrarse el pedido <strong>#${order.orderNumber}</strong>, las siguientes tallas quedaron en stock crítico o agotado:</p>
+              <ul style="color: #605246; font-size: 13px; line-height: 1.7;">${lowStockAlerts.join("")}</ul>
+              <p style="color: #849AAD; font-size: 11px; margin-top: 20px;">Puedes registrar entradas de producción en /admin/inventory (Kárdex).</p>
+            </div>
+          `,
+        });
+      }
+    } catch (alertErr) {
+      console.error("Low stock email alert error:", alertErr);
+    }
 
     let paymentUrl = null;
     let isTestDemo = true;
@@ -73,6 +111,7 @@ export async function POST(req: NextRequest) {
                 pending: `${origin}/pedido/${order.orderNumber}?status=pending`,
               },
               auto_return: "approved",
+              notification_url: `${origin}/api/webhooks/mercadopago`,
               external_reference: order.orderNumber,
               statement_descriptor: paymentSettings.mercadopago.statementDescriptor || "BRAVIO WESTERN",
             },

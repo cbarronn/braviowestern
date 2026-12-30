@@ -196,6 +196,11 @@ export interface Order {
     state: string;
     zipCode: string;
     notes?: string;
+    requiresInvoice?: boolean;
+    rfc?: string;
+    razonSocial?: string;
+    regimenFiscal?: string;
+    usoCfdi?: string;
   };
   items: OrderItem[];
   subtotal: number;
