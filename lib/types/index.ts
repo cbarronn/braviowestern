@@ -450,4 +450,42 @@ export interface NewsletterCampaignRecord {
   status: "sent" | "partial" | "failed";
 }
 
+export type ExpenseCategory =
+  | "publicidad"
+  | "nomina"
+  | "servicios"
+  | "mensajeria"
+  | "produccion"
+  | "empaque"
+  | "software"
+  | "impuestos"
+  | "otros";
+
+export type ExpensePaymentMethod =
+  | "transferencia"
+  | "tarjeta"
+  | "efectivo"
+  | "mercadopago"
+  | "domiciliado";
+
+export type ExpenseType = "fijo" | "variable";
+
+export interface ExpenseRecord {
+  id: string;
+  folio: string; // e.g. GAS-2026-0001
+  date: string; // YYYY-MM-DD
+  category: ExpenseCategory;
+  concept: string;
+  vendor: string;
+  amount: number;
+  paymentMethod: ExpensePaymentMethod;
+  expenseType: ExpenseType;
+  invoiceRef?: string;
+  isDeductible: boolean;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+
 

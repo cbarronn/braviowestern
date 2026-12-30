@@ -29,7 +29,11 @@ import {
   ConsignmentRecord,
   PaymentSettings,
   NewsletterSubscriber,
-  NewsletterCampaignRecord
+  NewsletterCampaignRecord,
+  ExpenseRecord,
+  ExpenseCategory,
+  ExpensePaymentMethod,
+  ExpenseType
 } from "@/lib/types";
 import { PRODUCTS_CATALOG } from "./products";
 import { DEFAULT_SITE_TEXTS } from "@/lib/content/default-site-texts";
@@ -496,6 +500,8 @@ class MockDatabase {
   private consignmentPartners: ConsignmentPartner[] = [];
   private consignmentRecords: ConsignmentRecord[] = [];
   private consignmentSeq = 1;
+  private expenses: ExpenseRecord[] = [];
+  private expenseSeq = 1;
   private pageVisits: {
     visitId: string;
     visitorId: string;
@@ -2416,6 +2422,315 @@ class MockDatabase {
     }
   }
 
+  // ==========================================
+  // FINANZAS, GASTOS OPERATIVOS & BALANCE REAL
+  // ==========================================
+  getExpenses(filters?: { period?: string; category?: string; search?: string }): ExpenseRecord[] {
+    let list = [...this.expenses];
+
+    if (filters?.period && filters.period !== "all") {
+      const { start, end } = this.resolvePeriodRange(filters.period);
+      list = list.filter((e) => {
+        const d = new Date(`${e.date}T12:00:00Z`).getTime();
+        return d >= start.getTime() && d <= end.getTime();
+      });
+    }
+
+    if (filters?.category && filters.category !== "all") {
+      list = list.filter((e) => e.category === filters.category);
+    }
+
+    if (filters?.search && filters.search.trim()) {
+      const q = filters.search.trim().toLowerCase();
+      list = list.filter(
+        (e) =>
+          e.concept.toLowerCase().includes(q) ||
+          e.vendor.toLowerCase().includes(q) ||
+          e.folio.toLowerCase().includes(q) ||
+          (e.invoiceRef || "").toLowerCase().includes(q) ||
+          (e.notes || "").toLowerCase().includes(q)
+      );
+    }
+
+    return list.sort((a, b) => {
+      if (a.date !== b.date) return b.date.localeCompare(a.date);
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+  }
+
+  addExpense(data: {
+    date: string;
+    category: ExpenseCategory;
+    concept: string;
+    vendor: string;
+    amount: number;
+    paymentMethod: ExpensePaymentMethod;
+    expenseType: ExpenseType;
+    invoiceRef?: string;
+    isDeductible: boolean;
+    notes?: string;
+    createdBy: string;
+  }): ExpenseRecord {
+    const year = (data.date || new Date().toISOString().slice(0, 10)).slice(0, 4);
+    const folio = `GAS-${year}-${String(this.expenseSeq++).padStart(4, "0")}`;
+    const record: ExpenseRecord = {
+      id: `exp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      folio,
+      date: data.date || new Date().toISOString().slice(0, 10),
+      category: data.category,
+      concept: data.concept.trim(),
+      vendor: data.vendor.trim() || "Sin especificar",
+      amount: Math.max(0, Number(data.amount) || 0),
+      paymentMethod: data.paymentMethod,
+      expenseType: data.expenseType,
+      invoiceRef: data.invoiceRef?.trim() || undefined,
+      isDeductible: Boolean(data.isDeductible),
+      notes: data.notes?.trim() || undefined,
+      createdBy: data.createdBy || "Admin",
+      createdAt: new Date().toISOString(),
+    };
+    this.expenses.unshift(record);
+    this.addAudit(
+      "EXPENSE_CREATE",
+      "Finance",
+      record.folio,
+      `Gasto registrado: ${record.concept} (${record.category}) por $${record.amount.toLocaleString("es-MX")} MXN`,
+      record.createdBy
+    );
+    this.schedulePersist();
+    return record;
+  }
+
+  updateExpense(
+    id: string,
+    updates: Partial<Omit<ExpenseRecord, "id" | "folio" | "createdAt">>,
+    user = "Admin"
+  ): ExpenseRecord | null {
+    const idx = this.expenses.findIndex((e) => e.id === id);
+    if (idx === -1) return null;
+    const current = this.expenses[idx];
+    const updated: ExpenseRecord = {
+      ...current,
+      ...updates,
+      amount:
+        updates.amount !== undefined
+          ? Math.max(0, Number(updates.amount) || 0)
+          : current.amount,
+      concept: updates.concept !== undefined ? updates.concept.trim() : current.concept,
+      vendor: updates.vendor !== undefined ? updates.vendor.trim() : current.vendor,
+    };
+    this.expenses[idx] = updated;
+    this.addAudit(
+      "EXPENSE_UPDATE",
+      "Finance",
+      updated.folio,
+      `Gasto actualizado: ${updated.concept} ($${updated.amount.toLocaleString("es-MX")} MXN)`,
+      user
+    );
+    this.schedulePersist();
+    return updated;
+  }
+
+  deleteExpense(id: string, user = "Admin"): boolean {
+    const idx = this.expenses.findIndex((e) => e.id === id);
+    if (idx === -1) return false;
+    const [removed] = this.expenses.splice(idx, 1);
+    this.addAudit(
+      "EXPENSE_DELETE",
+      "Finance",
+      removed.folio,
+      `Gasto eliminado: ${removed.concept} ($${removed.amount.toLocaleString("es-MX")} MXN)`,
+      user
+    );
+    this.schedulePersist();
+    return true;
+  }
+
+  private resolvePeriodRange(period: string): { start: Date; end: Date; label: string } {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+
+    if (/^\d{4}-\d{2}$/.test(period)) {
+      const [py, pm] = period.split("-").map(Number);
+      const start = new Date(Date.UTC(py, pm - 1, 1, 0, 0, 0));
+      const end = new Date(Date.UTC(py, pm, 0, 23, 59, 59, 999));
+      const label = start.toLocaleDateString("es-MX", { month: "long", year: "numeric", timeZone: "UTC" });
+      return { start, end, label: label.charAt(0).toUpperCase() + label.slice(1) };
+    }
+
+    switch (period) {
+      case "last_month": {
+        const start = new Date(Date.UTC(y, m - 1, 1, 0, 0, 0));
+        const end = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999));
+        const label = start.toLocaleDateString("es-MX", { month: "long", year: "numeric", timeZone: "UTC" });
+        return { start, end, label: `Mes Anterior (${label})` };
+      }
+      case "last_30_days": {
+        const end = new Date();
+        const start = new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
+        return { start, end, label: "Últimos 30 días" };
+      }
+      case "this_year": {
+        const start = new Date(Date.UTC(y, 0, 1, 0, 0, 0));
+        const end = new Date(Date.UTC(y, 11, 31, 23, 59, 59, 999));
+        return { start, end, label: `Año ${y}` };
+      }
+      case "all": {
+        const start = new Date(Date.UTC(2020, 0, 1, 0, 0, 0));
+        const end = new Date(Date.UTC(2099, 11, 31, 23, 59, 59, 999));
+        return { start, end, label: "Histórico Completo" };
+      }
+      case "this_month":
+      default: {
+        const start = new Date(Date.UTC(y, m, 1, 0, 0, 0));
+        const end = new Date(Date.UTC(y, m + 1, 0, 23, 59, 59, 999));
+        const label = start.toLocaleDateString("es-MX", { month: "long", year: "numeric", timeZone: "UTC" });
+        return { start, end, label: `Mes Actual (${label})` };
+      }
+    }
+  }
+
+  getFinancialBalance(period = "this_month") {
+    const { start, end, label } = this.resolvePeriodRange(period);
+    const inRange = (isoOrDate: string) => {
+      const normalized = isoOrDate.length === 10 ? `${isoOrDate}T12:00:00Z` : isoOrDate;
+      const t = new Date(normalized).getTime();
+      return !Number.isNaN(t) && t >= start.getTime() && t <= end.getTime();
+    };
+
+    // 1. Real Online Store Revenue (paid / preparing / shipped / delivered)
+    const periodOrders = this.orders.filter((o) => inRange(o.createdAt));
+    const confirmedOrders = periodOrders.filter(
+      (o) => o.status !== "cancelled" && o.status !== "pending_payment"
+    );
+    const pendingPaymentOrders = periodOrders.filter((o) => o.status === "pending_payment");
+
+    const onlineRevenue = confirmedOrders.reduce((s, o) => s + (o.total || 0), 0);
+    const pendingRevenue = pendingPaymentOrders.reduce((s, o) => s + (o.total || 0), 0);
+
+    // 2. Real Consignment Revenue (actual amountPaid on consignment deliveries in period)
+    const periodConsignments = this.consignmentRecords.filter((c) => inRange(c.deliveredAt));
+    const consignmentRevenue = periodConsignments.reduce((s, c) => s + (c.amountPaid || 0), 0);
+
+    const totalRevenue = onlineRevenue + consignmentRevenue;
+
+    // 3. Real Expenses in period
+    const periodExpenses = this.expenses.filter((e) => inRange(e.date));
+    const totalExpenses = periodExpenses.reduce((s, e) => s + (e.amount || 0), 0);
+    const fixedExpenses = periodExpenses
+      .filter((e) => e.expenseType === "fijo")
+      .reduce((s, e) => s + e.amount, 0);
+    const variableExpenses = periodExpenses
+      .filter((e) => e.expenseType === "variable")
+      .reduce((s, e) => s + e.amount, 0);
+    const deductibleExpenses = periodExpenses
+      .filter((e) => e.isDeductible)
+      .reduce((s, e) => s + e.amount, 0);
+
+    const adsExpenses = periodExpenses
+      .filter((e) => e.category === "publicidad")
+      .reduce((s, e) => s + e.amount, 0);
+
+    const netProfit = totalRevenue - totalExpenses;
+    const netMarginPercent =
+      totalRevenue > 0 ? Number(((netProfit / totalRevenue) * 100).toFixed(1)) : 0;
+    const realRoas =
+      adsExpenses > 0 ? Number((totalRevenue / adsExpenses).toFixed(2)) : null;
+
+    // 4. Breakdown by Category
+    const categoryTotals = new Map<ExpenseCategory, { count: number; amount: number }>();
+    for (const e of periodExpenses) {
+      const prev = categoryTotals.get(e.category) || { count: 0, amount: 0 };
+      prev.count += 1;
+      prev.amount += e.amount;
+      categoryTotals.set(e.category, prev);
+    }
+
+    const byCategory = Array.from(categoryTotals.entries())
+      .map(([category, stats]) => ({
+        category,
+        count: stats.count,
+        amount: stats.amount,
+        sharePercent:
+          totalExpenses > 0 ? Number(((stats.amount / totalExpenses) * 100).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => b.amount - a.amount);
+
+    // 5. Monthly Evolution (last 6 months)
+    const now = new Date();
+    const monthlyEvolution = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const ym = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+      const mLabel = d.toLocaleDateString("es-MX", {
+        month: "short",
+        year: "2-digit",
+        timeZone: "UTC",
+      });
+      const mStart = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, 0, 0, 0)).getTime();
+      const mEnd = new Date(
+        Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 23, 59, 59, 999)
+      ).getTime();
+
+      const mOnline = this.orders
+        .filter((o) => {
+          const t = new Date(o.createdAt).getTime();
+          return (
+            t >= mStart &&
+            t <= mEnd &&
+            o.status !== "cancelled" &&
+            o.status !== "pending_payment"
+          );
+        })
+        .reduce((s, o) => s + (o.total || 0), 0);
+
+      const mConsign = this.consignmentRecords
+        .filter((c) => {
+          const t = new Date(c.deliveredAt).getTime();
+          return t >= mStart && t <= mEnd;
+        })
+        .reduce((s, c) => s + (c.amountPaid || 0), 0);
+
+      const mExp = this.expenses
+        .filter((e) => e.date.startsWith(ym))
+        .reduce((s, e) => s + (e.amount || 0), 0);
+
+      const mRev = mOnline + mConsign;
+      monthlyEvolution.push({
+        ym,
+        label: mLabel.replace(".", ""),
+        onlineRevenue: mOnline,
+        consignmentRevenue: mConsign,
+        totalRevenue: mRev,
+        totalExpenses: mExp,
+        netProfit: mRev - mExp,
+      });
+    }
+
+    return {
+      period,
+      periodLabel: label,
+      onlineRevenue,
+      confirmedOrdersCount: confirmedOrders.length,
+      pendingRevenue,
+      pendingOrdersCount: pendingPaymentOrders.length,
+      consignmentRevenue,
+      totalRevenue,
+      totalExpenses,
+      expensesCount: periodExpenses.length,
+      fixedExpenses,
+      variableExpenses,
+      deductibleExpenses,
+      adsExpenses,
+      netProfit,
+      netMarginPercent,
+      realRoas,
+      byCategory,
+      monthlyEvolution,
+    };
+  }
+
   private applySnapshot(snap: PersistedDbSnapshot) {
     if (Array.isArray(snap.orders)) this.orders = snap.orders;
     if (Array.isArray(snap.products) && snap.products.length > 0) this.products = snap.products;
@@ -2438,6 +2753,8 @@ class MockDatabase {
     if (Array.isArray(snap.consignmentPartners)) this.consignmentPartners = snap.consignmentPartners;
     if (Array.isArray(snap.consignmentRecords)) this.consignmentRecords = snap.consignmentRecords;
     if (typeof snap.consignmentSeq === "number" && snap.consignmentSeq > 0) this.consignmentSeq = snap.consignmentSeq;
+    if (Array.isArray(snap.expenses)) this.expenses = snap.expenses;
+    if (typeof snap.expenseSeq === "number" && snap.expenseSeq > 0) this.expenseSeq = snap.expenseSeq;
   }
 
   async hydrateFromCloud(): Promise<void> {
@@ -2494,6 +2811,8 @@ class MockDatabase {
       consignmentPartners: this.consignmentPartners,
       consignmentRecords: this.consignmentRecords,
       consignmentSeq: this.consignmentSeq,
+      expenses: this.expenses,
+      expenseSeq: this.expenseSeq,
     };
   }
 

@@ -30,6 +30,7 @@ import {
   MapPin,
   Monitor,
   Clock,
+  Wallet,
 } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
 
@@ -61,6 +62,7 @@ const NAV_ITEMS = [
   { href: "/admin/newsletter", label: "Newsletter & Envíos", icon: Mail },
   { href: "/admin/promotions", label: "Promociones & Cupones", icon: Tag },
   { href: "/admin/reports", label: "Reportes & Ventas", icon: BarChart3 },
+  { href: "/admin/finance", label: "Gastos & Balance", icon: Wallet },
   { href: "/admin/media", label: "Multimedia (Fotos/Videos)", icon: ImageIcon },
   { href: "/admin/media/audio", label: "Audio Ambiental", icon: Music },
   { href: "/admin/content/home", label: "Editor del Home", icon: LayoutTemplate },

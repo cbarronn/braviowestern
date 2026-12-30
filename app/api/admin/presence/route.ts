@@ -50,6 +50,7 @@ const PATH_LABELS: Record<string, string> = {
   "/admin/newsletter": "Newsletter & Envíos",
   "/admin/promotions": "Promociones & Cupones",
   "/admin/reports": "Reportes & Ventas",
+  "/admin/finance": "Gastos & Balance",
   "/admin/media": "Multimedia",
   "/admin/media/audio": "Audio Ambiental",
   "/admin/content/home": "Editor del Home",
