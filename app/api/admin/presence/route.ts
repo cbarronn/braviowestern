@@ -106,7 +106,7 @@ export async function POST(req: NextRequest) {
       body = {};
     }
 
-    await db.hydrateFromCloud();
+    await db.refreshFromStorage();
 
     if (body.action === "offline") {
       db.markAdminOffline(session.email);

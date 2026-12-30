@@ -29,11 +29,173 @@ import { CruzDeHierro } from "@/components/ui/BravioLogo";
 
 type TabType = "ejecutivo" | "semanal" | "trafico" | "intereses" | "geografia" | "busquedas" | "consejo";
 
+const ARCHIVE_STORAGE_KEY = "bravio_analytics_archive_v1";
+
+const PAGE_LABELS: Record<string, string> = {
+  "/": "Inicio (Video Cinematográfico)",
+  "/coleccion": "Catálogo General",
+  "/hombre": "Catálogo Caballero",
+  "/mujer": "Colección Dama",
+  "/carrito": "Carrito de Compras",
+  "/checkout": "Checkout / Pago",
+  "/rastreo": "Portal de Rastreo",
+  "/historia": "Historia BRAVÍO",
+  "/buscar": "Buscador de Botas",
+};
+
+function mergeAnalyticsWithArchive(merged: any) {
+  if (typeof window === "undefined") return merged;
+  try {
+    const raw = window.localStorage.getItem(ARCHIVE_STORAGE_KEY);
+    const saved = raw ? JSON.parse(raw) : { visits: [], productRanking: [] };
+
+    // 1. Union-merge visits by visitId (never lose previously captured visits on refresh)
+    const visitMap = new Map<string, any>();
+    for (const v of saved.visits || []) {
+      if (v?.visitId) visitMap.set(v.visitId, v);
+    }
+    for (const v of merged.trafficAnalytics?.recentVisits || []) {
+      if (!v?.visitId) continue;
+      const prev = visitMap.get(v.visitId);
+      if (!prev) {
+        visitMap.set(v.visitId, v);
+      } else {
+        visitMap.set(v.visitId, {
+          ...prev,
+          ...v,
+          durationSeconds: Math.max(prev.durationSeconds || 0, v.durationSeconds || 0),
+        });
+      }
+    }
+
+    const allVisits = Array.from(visitMap.values())
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      .slice(0, 2000);
+
+    // Recompute historical traffic KPIs if archive has >= server visits
+    if (allVisits.length >= (merged.trafficAnalytics?.recentVisits?.length || 0) && allVisits.length > 0) {
+      const pageViews = allVisits.length;
+      const uniqueVisitors = new Set(allVisits.map((v) => v.visitorId || v.ip || v.visitId)).size;
+      const sessionsMap = new Map<string, { views: number; duration: number; device: string }>();
+      allVisits.forEach((v) => {
+        const sid = v.sessionId || `${v.ip || "u"}-${String(v.timestamp).slice(0, 13)}`;
+        const cur = sessionsMap.get(sid) || { views: 0, duration: 0, device: v.device || "desktop" };
+        cur.views += 1;
+        cur.duration += v.durationSeconds || 0;
+        sessionsMap.set(sid, cur);
+      });
+      const totalSessions = sessionsMap.size;
+      const singlePageSessions = Array.from(sessionsMap.values()).filter((s) => s.views === 1).length;
+      const bounceRateNum = totalSessions > 0 ? (singlePageSessions / totalSessions) * 100 : 0;
+      const totalDurationSec = Array.from(sessionsMap.values()).reduce((a, s) => a + s.duration, 0);
+      const avgSec = totalSessions > 0 ? Math.round(totalDurationSec / totalSessions) : 0;
+      const avgDuration = `${Math.floor(avgSec / 60)}m ${String(avgSec % 60).padStart(2, "0")}s`;
+
+      const pageCounts = new Map<string, number>();
+      allVisits.forEach((v) => pageCounts.set(v.path, (pageCounts.get(v.path) || 0) + 1));
+      const topPages = Array.from(pageCounts.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10)
+        .map(([p, views]) => ({
+          path: p,
+          label:
+            PAGE_LABELS[p] ||
+            (p.startsWith("/producto/") ? `Producto: ${p.replace("/producto/", "")}` : p),
+          views,
+          share: pageViews > 0 ? Math.round((views / pageViews) * 100) : 0,
+        }));
+
+      merged.trafficAnalytics = {
+        ...merged.trafficAnalytics,
+        weeklySessions: Math.max(merged.trafficAnalytics?.weeklySessions || 0, totalSessions),
+        uniqueVisitors: Math.max(merged.trafficAnalytics?.uniqueVisitors || 0, uniqueVisitors),
+        pageViews: Math.max(merged.trafficAnalytics?.pageViews || 0, pageViews),
+        avgDuration,
+        bounceRate: `${bounceRateNum.toFixed(1)}%`,
+        topPages,
+        recentVisits: allVisits,
+      };
+    }
+
+    // 2. Union-merge productInterest ranking by SKU (keeping highest historical counters)
+    const prodMap = new Map<string, any>();
+    for (const p of saved.productRanking || []) {
+      if (p?.sku) prodMap.set(p.sku, p);
+    }
+    for (const p of merged.productInterest?.ranking || []) {
+      if (!p?.sku) continue;
+      const prev = prodMap.get(p.sku);
+      if (!prev) {
+        prodMap.set(p.sku, p);
+      } else {
+        const views = Math.max(prev.views || 0, p.views || 0);
+        const addToCarts = Math.max(prev.addToCarts || 0, p.addToCarts || 0);
+        const buyNows = Math.max(prev.buyNows || 0, p.buyNows || 0);
+        const avgDurationSec = Math.max(prev.avgDurationSec || 0, p.avgDurationSec || 0);
+        const unitsSold = Math.max(prev.unitsSold || 0, p.unitsSold || 0);
+        const topSizes = Array.from(new Set([...(p.topSizes || []), ...(prev.topSizes || [])])).slice(0, 4);
+        const intentRate = views > 0 ? Math.min(100, Math.round(((addToCarts + buyNows) / views) * 100)) : 0;
+        prodMap.set(p.sku, {
+          ...prev,
+          ...p,
+          views,
+          addToCarts,
+          buyNows,
+          avgDurationSec,
+          unitsSold,
+          topSizes,
+          intentRate,
+          interestScore: views * 2 + addToCarts * 8 + buyNows * 12 + unitsSold * 15,
+        });
+      }
+    }
+
+    const mergedRanking = Array.from(prodMap.values()).sort(
+      (a, b) => (b.interestScore || 0) - (a.interestScore || 0)
+    );
+
+    if (mergedRanking.length > 0) {
+      const leatherTotals = new Map<string, number>();
+      mergedRanking.forEach((r) => {
+        const lt = r.leatherType || "Piel Vacuno";
+        leatherTotals.set(lt, (leatherTotals.get(lt) || 0) + (r.views || 0) + (r.addToCarts || 0) * 3);
+      });
+      const totalL = Array.from(leatherTotals.values()).reduce((a, b) => a + b, 0);
+      const byLeather = Array.from(leatherTotals.entries())
+        .map(([leather, score]) => ({
+          leather,
+          score,
+          share: totalL > 0 ? Math.round((score / totalL) * 100) : 0,
+        }))
+        .sort((a, b) => b.score - a.score);
+
+      merged.productInterest = {
+        ...merged.productInterest,
+        totalProductViews: mergedRanking.reduce((s, r) => s + (r.views || 0), 0),
+        totalAddToCarts: mergedRanking.reduce((s, r) => s + (r.addToCarts || 0), 0),
+        ranking: mergedRanking,
+        byLeather: byLeather.length > 0 ? byLeather : merged.productInterest?.byLeather || [],
+      };
+    }
+
+    window.localStorage.setItem(
+      ARCHIVE_STORAGE_KEY,
+      JSON.stringify({ visits: allVisits, productRanking: mergedRanking, updatedAt: new Date().toISOString() })
+    );
+  } catch {
+    // ignore storage errors
+  }
+  return merged;
+}
+
 export default function AdminReportsPage() {
   const [data, setData] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<TabType>("ejecutivo");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [historyRange, setHistoryRange] = useState<"all" | "today" | "7d" | "30d">("all");
+  const [historySearch, setHistorySearch] = useState("");
+  const [printMode, setPrintMode] = useState<"default" | "traffic_interest">("default");
 
   const loadReports = (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -53,7 +215,7 @@ export default function AdminReportsPage() {
             if (liveTraffic.searchQueries) merged.searchQueries = liveTraffic.searchQueries;
             if (liveTraffic.productInterest) merged.productInterest = liveTraffic.productInterest;
           }
-          setData(merged);
+          setData(mergeAnalyticsWithArchive(merged));
         }
       })
       .catch(console.error)
@@ -103,6 +265,20 @@ export default function AdminReportsPage() {
         (p.topSizes || []).join(" / "),
         p.unitsSold,
       ]),
+      [""],
+      ["--- HISTORIAL COMPLETO DE VISITAS Y PERMANENCIA ---"],
+      ["Fecha y Hora", "IP", "Ciudad/Pais", "Navegador", "SO", "Dispositivo", "Pagina Visitada", "Permanencia (s)", "Origen"],
+      ...(data.trafficAnalytics?.recentVisits || []).map((v: any) => [
+        new Date(v.timestamp).toLocaleString("es-MX").replace(/,/g, ""),
+        v.ip || "",
+        [v.city, v.region, v.country].filter(Boolean).join(" ") || "MX",
+        v.browser || "",
+        v.os || "",
+        v.device || "",
+        v.path || "",
+        v.durationSeconds || 0,
+        v.referrer || "Directo",
+      ]),
     ];
 
     const csvContent = "data:text/csv;charset=utf-8," + rows.map((e) => e.join(",")).join("\n");
@@ -115,8 +291,12 @@ export default function AdminReportsPage() {
     document.body.removeChild(link);
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = (mode: "default" | "traffic_interest" = "default") => {
+    setPrintMode(mode);
+    setTimeout(() => {
+      window.print();
+      setTimeout(() => setPrintMode("default"), 500);
+    }, 100);
   };
 
   if (loading || !data) {
@@ -128,6 +308,25 @@ export default function AdminReportsPage() {
   }
 
   const { kpis, weeklySales, trafficAnalytics, geographicOrigins, searchQueries, executiveSummary, productInterest } = data;
+
+  const filteredVisits = (trafficAnalytics.recentVisits || []).filter((v: any) => {
+    const t = new Date(v.timestamp).getTime();
+    const now = Date.now();
+    if (historyRange === "today") {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      if (!String(v.timestamp).startsWith(todayStr)) return false;
+    } else if (historyRange === "7d") {
+      if (now - t > 7 * 24 * 60 * 60 * 1000) return false;
+    } else if (historyRange === "30d") {
+      if (now - t > 30 * 24 * 60 * 60 * 1000) return false;
+    }
+    if (historySearch.trim()) {
+      const q = historySearch.trim().toLowerCase();
+      const hay = `${v.path || ""} ${v.city || ""} ${v.region || ""} ${v.country || ""} ${v.ip || ""} ${v.browser || ""} ${v.os || ""} ${v.referrer || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 
   return (
     <div className="p-4 sm:p-8 lg:p-10 space-y-8 max-w-7xl mx-auto font-sans print:p-0 print:max-w-full">
@@ -158,7 +357,13 @@ export default function AdminReportsPage() {
             {refreshing ? "Actualizando..." : "Refrescar en Vivo"}
           </button>
           <button
-            onClick={handlePrint}
+            onClick={() => handlePrint("traffic_interest")}
+            className="flex items-center gap-2 px-4 py-2.5 bg-amber-50 border border-amber-300 hover:bg-amber-100 text-xs font-sans tracking-wider uppercase text-amber-950 transition-colors rounded-sm shadow-xs font-bold"
+          >
+            <FileText size={14} /> PDF Visitas &amp; Interés
+          </button>
+          <button
+            onClick={() => handlePrint("default")}
             className="flex items-center gap-2 px-4 py-2.5 bg-white border border-[#B1C7D4] hover:bg-[#F8FAFB] text-xs font-sans tracking-wider uppercase text-[#605246] transition-colors rounded-sm shadow-xs font-bold"
           >
             <Printer size={14} /> Imprimir / PDF
@@ -246,6 +451,7 @@ export default function AdminReportsPage() {
         </button>
       </div>
 
+      <div className={printMode === "traffic_interest" ? "print:hidden space-y-8" : "space-y-8"}>
       {/* Production Clean Status Banner when no orders */}
       {kpis.totalOrders === 0 && (
         <div className="p-4 bg-emerald-50/80 border border-emerald-300 rounded-sm text-xs text-emerald-950 flex items-start gap-3 shadow-xs">
@@ -516,47 +722,83 @@ export default function AdminReportsPage() {
             </div>
           </div>
 
-          {/* Live Detailed Visitor Log (Hora, IP, Ciudad, Navegador, SO, Página, Permanencia) */}
+          {/* Historical Detailed Visitor Log (Hora, IP, Ciudad, Navegador, SO, Página, Permanencia) */}
           <div className="space-y-3 pt-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-sm text-[#605246] uppercase">
-                Bitácora de Visitas en Tiempo Real ({(trafficAnalytics.recentVisits || []).length})
+                Historial Guardado de Visitas y Permanencia ({filteredVisits.length} de {(trafficAnalytics.recentVisits || []).length})
               </h3>
               <span
                 className={`text-[10px] font-bold uppercase px-2.5 py-0.5 border rounded-sm ${
                   trafficAnalytics.storageMode === "vercel_blob"
                     ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                    : "bg-blue-50 text-blue-800 border-blue-300"
+                    : "bg-emerald-50 text-emerald-800 border-emerald-300"
                 }`}
               >
                 {trafficAnalytics.storageMode === "vercel_blob"
-                  ? "Almacenamiento Cloud Activo (Vercel Blob)"
-                  : "Registro en Vivo Activo (Instancia Activa)"}
+                  ? "Historial Cloud Activo (Vercel Blob)"
+                  : "Historial Acumulado Activo (No se borra al refrescar)"}
               </span>
             </div>
 
-            <div className="border border-[#B1C7D4]/50 rounded overflow-x-auto">
+            {/* Historical Range & Search Filters */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#F8FAFB] border border-[#B1C7D4]/50 p-2.5 rounded-sm print:hidden">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: "all", label: "Todo el Histórico" },
+                  { id: "today", label: "Hoy" },
+                  { id: "7d", label: "Últimos 7 días" },
+                  { id: "30d", label: "Últimos 30 días" },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setHistoryRange(opt.id as any)}
+                    className={`px-2.5 py-1 text-[10px] font-bold uppercase rounded-sm transition-colors ${
+                      historyRange === opt.id
+                        ? "bg-[#5E1C23] text-white"
+                        : "bg-white text-[#605246] border border-[#B1C7D4]/60 hover:bg-[#EEF2F6]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative">
+                <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#849AAD]" />
+                <input
+                  type="text"
+                  placeholder="Filtrar por producto, ciudad, IP..."
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  className="bg-white border border-[#B1C7D4]/70 rounded-sm pl-7 pr-2.5 py-1 text-[11px] text-[#605246] w-full sm:w-56 focus:outline-none focus:border-[#5E1C23]"
+                />
+              </div>
+            </div>
+
+            <div className="border border-[#B1C7D4]/50 rounded overflow-x-auto max-h-[480px] overflow-y-auto print:max-h-none">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#FAFBFB] border-b border-[#B1C7D4]/50 text-[#849AAD] uppercase text-[10px]">
+                <thead className="bg-[#FAFBFB] border-b border-[#B1C7D4]/50 text-[#849AAD] uppercase text-[10px] sticky top-0">
                   <tr>
                     <th className="p-3 font-bold">Fecha / Hora</th>
                     <th className="p-3 font-bold">IP</th>
                     <th className="p-3 font-bold">Ciudad / País</th>
                     <th className="p-3 font-bold">Navegador / SO</th>
-                    <th className="p-3 font-bold">Página</th>
+                    <th className="p-3 font-bold">Página Visitada</th>
                     <th className="p-3 font-bold text-right">Permanencia</th>
                     <th className="p-3 font-bold">Origen</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#B1C7D4]/30">
-                  {(trafficAnalytics.recentVisits || []).length === 0 ? (
+                  {filteredVisits.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-8 text-center text-xs text-[#849AAD]">
-                        Aún no hay visitas registradas. Entra a la tienda pública (fuera de /admin) y pulsa <strong>Refrescar en Vivo</strong>.
+                        No hay visitas registradas en este rango. Entra a la tienda pública (fuera de /admin) y pulsa <strong>Refrescar en Vivo</strong>.
                       </td>
                     </tr>
                   ) : (
-                    (trafficAnalytics.recentVisits || []).map((v: any) => {
+                    filteredVisits.map((v: any) => {
                       const loc =
                         [v.city, v.region, v.country].filter(Boolean).join(", ") || "MX";
                       const mins = Math.floor((v.durationSeconds || 0) / 60);
@@ -1031,6 +1273,112 @@ export default function AdminReportsPage() {
               <p className="font-bold text-[#605246]">Gonzalo Arrieta Navarro</p>
               <p className="text-[10px] text-[#849AAD] uppercase">Dirección Comercial & Alianzas</p>
             </div>
+          </div>
+        </div>
+      )}
+      </div>
+
+      {/* PRINT-ONLY DEDICATED EXECUTIVE REPORT: VISITAS HISTÓRICAS, PERMANENCIA E INTERÉS POR PRODUCTO */}
+      {printMode === "traffic_interest" && (
+        <div className="hidden print:block space-y-6 bg-white text-[#605246]">
+          <div className="border-b-2 border-[#5E1C23] pb-4 flex justify-between items-end">
+            <div>
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[#5E1C23] font-bold">
+                BRAVÍO WESTERN · INTELIGENCIA COMERCIAL
+              </span>
+              <h2 className="font-display text-2xl uppercase text-[#605246]">
+                REPORTE EJECUTIVO DE VISITAS, PERMANENCIA E INTERÉS POR PRODUCTO
+              </h2>
+            </div>
+            <div className="text-right text-[11px] text-[#849AAD]">
+              <div>Fecha de emisión: {new Date().toLocaleString("es-MX")}</div>
+              <div>Registros históricos analizados: {(trafficAnalytics.recentVisits || []).length}</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-4 gap-3 text-center">
+            <div className="p-3 border border-[#B1C7D4]">
+              <div className="text-[10px] uppercase text-[#849AAD] font-bold">Visitas Históricas</div>
+              <div className="font-mono text-xl font-bold text-[#5E1C23]">{trafficAnalytics.pageViews}</div>
+            </div>
+            <div className="p-3 border border-[#B1C7D4]">
+              <div className="text-[10px] uppercase text-[#849AAD] font-bold">Visitantes Únicos</div>
+              <div className="font-mono text-xl font-bold">{trafficAnalytics.uniqueVisitors}</div>
+            </div>
+            <div className="p-3 border border-[#B1C7D4]">
+              <div className="text-[10px] uppercase text-[#849AAD] font-bold">Permanencia Prom.</div>
+              <div className="font-mono text-xl font-bold text-emerald-700">{trafficAnalytics.avgDuration}</div>
+            </div>
+            <div className="p-3 border border-[#B1C7D4]">
+              <div className="text-[10px] uppercase text-[#849AAD] font-bold">Vistas a Productos / Carrito</div>
+              <div className="font-mono text-xl font-bold">
+                {productInterest?.totalProductViews || 0} / {productInterest?.totalAddToCarts || 0}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="font-display text-sm uppercase border-b border-[#B1C7D4] pb-1 mb-2">
+              1. Productos de Mayor Interés (Vistas, Permanencia, Tallas y Carrito)
+            </h3>
+            <table className="w-full text-left text-[11px] border border-[#B1C7D4]">
+              <thead className="bg-[#F8FAFB] border-b border-[#B1C7D4]">
+                <tr>
+                  <th className="p-2">#</th>
+                  <th className="p-2">Modelo / SKU</th>
+                  <th className="p-2">Piel</th>
+                  <th className="p-2 text-center">Vistas</th>
+                  <th className="p-2 text-center">Permanencia</th>
+                  <th className="p-2 text-center">Carrito</th>
+                  <th className="p-2">Tallas Buscadas</th>
+                  <th className="p-2 text-center">Intención</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#B1C7D4]/50">
+                {(productInterest?.ranking || []).map((p: any, i: number) => (
+                  <tr key={p.sku}>
+                    <td className="p-2 font-bold">#{i + 1}</td>
+                    <td className="p-2 font-bold">{p.name} ({p.sku})</td>
+                    <td className="p-2">{p.leatherType}</td>
+                    <td className="p-2 text-center font-mono">{p.views}</td>
+                    <td className="p-2 text-center font-mono">{p.avgDurationSec}s</td>
+                    <td className="p-2 text-center font-mono">{p.addToCarts}</td>
+                    <td className="p-2">{(p.topSizes || []).join(", ") || "—"}</td>
+                    <td className="p-2 text-center font-mono">{p.intentRate}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div>
+            <h3 className="font-display text-sm uppercase border-b border-[#B1C7D4] pb-1 mb-2">
+              2. Historial de Visitas y Permanencia (Últimos {Math.min(50, filteredVisits.length)} registros)
+            </h3>
+            <table className="w-full text-left text-[10px] border border-[#B1C7D4]">
+              <thead className="bg-[#F8FAFB] border-b border-[#B1C7D4]">
+                <tr>
+                  <th className="p-1.5">Fecha / Hora</th>
+                  <th className="p-1.5">Ciudad / País</th>
+                  <th className="p-1.5">Navegador / SO</th>
+                  <th className="p-1.5">Página Visitada</th>
+                  <th className="p-1.5 text-right">Permanencia</th>
+                  <th className="p-1.5">Origen</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#B1C7D4]/40">
+                {filteredVisits.slice(0, 50).map((v: any) => (
+                  <tr key={v.visitId}>
+                    <td className="p-1.5 font-mono">{new Date(v.timestamp).toLocaleString("es-MX")}</td>
+                    <td className="p-1.5">{[v.city, v.region, v.country].filter(Boolean).join(", ") || "MX"}</td>
+                    <td className="p-1.5">{v.browser} · {v.os}</td>
+                    <td className="p-1.5 font-mono">{v.path}</td>
+                    <td className="p-1.5 text-right font-mono">{v.durationSeconds || 0}s</td>
+                    <td className="p-1.5">{v.referrer || "Directo"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
