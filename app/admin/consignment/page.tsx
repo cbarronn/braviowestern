@@ -57,6 +57,14 @@ export default function AdminConsignmentPage() {
 
   // Delivery Modal
   const [isDeliveryModalOpen, setIsDeliveryModalOpen] = useState(false);
+  const [deliveryPartnerMode, setDeliveryPartnerMode] = useState<"existing" | "new">("existing");
+  const [quickPartner, setQuickPartner] = useState({
+    businessName: "",
+    contactName: "",
+    phone: "",
+    city: "",
+    rfc: "",
+  });
   const [deliveryForm, setDeliveryForm] = useState<{
     partnerId: string;
     dueDate: string;
@@ -70,6 +78,9 @@ export default function AdminConsignmentPage() {
     notes: "",
     items: [{ sku: "", size: "27 MX", qty: 1 }],
   });
+
+  // Executive PDF Preview Modal
+  const [pdfPreviewRecord, setPdfPreviewRecord] = useState<ConsignmentRecord | null>(null);
 
   // Payment input for selected delivery
   const [paymentAmount, setPaymentAmount] = useState("");
@@ -203,23 +214,28 @@ export default function AdminConsignmentPage() {
     }
   };
 
-  // New Delivery Modal
-  const openDeliveryModal = () => {
-    if (partners.length === 0) {
-      showToast("Primero da de alta al menos un Socio / Tienda en el catálogo.", "error");
-      openCreatePartner();
-      return;
-    }
-    const firstPartner = partners[0];
+  // New Delivery Modal (ALWAYS opens delivery directly, with optional inline partner creation)
+  const openDeliveryModal = (preselectedPartnerId?: string) => {
+    const targetPartner =
+      (preselectedPartnerId ? partners.find((p) => p.id === preselectedPartnerId) : partners[0]) ||
+      null;
     const firstProduct = products[0];
-    const due = new Date(Date.now() + (firstPartner.settlementDays || 30) * 86400000)
+    const due = new Date(Date.now() + (targetPartner?.settlementDays || 30) * 86400000)
       .toISOString()
       .slice(0, 10);
 
+    setDeliveryPartnerMode(targetPartner ? "existing" : "new");
+    setQuickPartner({
+      businessName: "",
+      contactName: "",
+      phone: "",
+      city: "",
+      rfc: "",
+    });
     setDeliveryForm({
-      partnerId: firstPartner.id,
+      partnerId: targetPartner?.id || "",
       dueDate: due,
-      commissionPercent: String(firstPartner.commissionPercent),
+      commissionPercent: String(targetPartner?.commissionPercent ?? 20),
       notes: "",
       items: [
         {
@@ -235,8 +251,19 @@ export default function AdminConsignmentPage() {
   const handleCreateDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
     const validItems = deliveryForm.items.filter((it) => it.sku && it.size && it.qty > 0);
-    if (!deliveryForm.partnerId || validItems.length === 0) {
-      showToast("Selecciona socio y al menos un producto con cantidad.", "error");
+    if (validItems.length === 0) {
+      showToast("Agrega al menos un modelo, talla y cantidad.", "error");
+      return;
+    }
+    if (deliveryPartnerMode === "existing" && !deliveryForm.partnerId) {
+      showToast("Selecciona un socio o cambia a '+ Nuevo Socio Rápido'.", "error");
+      return;
+    }
+    if (
+      deliveryPartnerMode === "new" &&
+      (!quickPartner.businessName.trim() || !quickPartner.contactName.trim() || !quickPartner.phone.trim())
+    ) {
+      showToast("Completa el nombre de la tienda, responsable y teléfono del socio.", "error");
       return;
     }
 
@@ -247,7 +274,8 @@ export default function AdminConsignmentPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           entity: "delivery",
-          partnerId: deliveryForm.partnerId,
+          partnerId: deliveryPartnerMode === "existing" ? deliveryForm.partnerId : undefined,
+          newPartner: deliveryPartnerMode === "new" ? quickPartner : undefined,
           dueDate: deliveryForm.dueDate,
           commissionPercent: Number(deliveryForm.commissionPercent),
           notes: deliveryForm.notes,
@@ -460,7 +488,7 @@ export default function AdminConsignmentPage() {
           </button>
 
           <button
-            onClick={openDeliveryModal}
+            onClick={() => openDeliveryModal()}
             className="px-4 py-2.5 bg-[#5E1C23] hover:bg-[#47151a] text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 shadow-sm"
           >
             <Plus size={15} />
@@ -571,7 +599,7 @@ export default function AdminConsignmentPage() {
               <div className="p-8 text-center text-xs text-[#849AAD] bg-[#F4F7F9] border border-dashed border-[#B1C7D4] space-y-3">
                 <p>Aún no has entregado producto a consignación.</p>
                 <button
-                  onClick={openDeliveryModal}
+                  onClick={() => openDeliveryModal()}
                   className="px-4 py-2 bg-[#5E1C23] text-white font-bold uppercase text-[10px]"
                 >
                   + Registrar Primera Entrega
@@ -629,10 +657,10 @@ export default function AdminConsignmentPage() {
 
                   <div className="flex items-center gap-2 print:hidden">
                     <button
-                      onClick={() => window.print()}
-                      className="px-3 py-1.5 bg-white border border-[#B1C7D4] hover:bg-[#F4F7F9] text-[10px] font-bold uppercase inline-flex items-center gap-1"
+                      onClick={() => setPdfPreviewRecord(selectedRecord)}
+                      className="px-3 py-1.5 bg-[#5E1C23] hover:bg-[#47151a] text-white text-[10px] font-bold uppercase inline-flex items-center gap-1.5 shadow-xs"
                     >
-                      <Printer size={13} /> Imprimir Remisión
+                      <Printer size={13} /> Reporte PDF Ejecutivo
                     </button>
                     {selectedPartnerObj?.phone && (
                       <a
@@ -853,6 +881,14 @@ export default function AdminConsignmentPage() {
                     </td>
                     <td className="p-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => openDeliveryModal(p.id)}
+                          className="px-2.5 py-1.5 bg-[#5E1C23] hover:bg-[#47151a] text-white text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1"
+                          title="Entregar producto a este socio"
+                        >
+                          <Plus size={12} />
+                          <span>Entregar</span>
+                        </button>
                         <button
                           onClick={() => openEditPartner(p)}
                           className="p-2 bg-white border border-[#B1C7D4] hover:bg-[#F4F7F9]"
@@ -1092,7 +1128,7 @@ export default function AdminConsignmentPage() {
             <div className="flex justify-between items-center border-b border-[#B1C7D4]/40 pb-3">
               <div>
                 <h3 className="font-archivo text-lg uppercase text-[#605246]">
-                  Nueva Entrega a Consignación
+                  Entrega de Producto a Consignación
                 </h3>
                 <p className="text-[11px] text-[#849AAD]">
                   Descuenta automáticamente del inventario y registra salida por <strong>Traspaso</strong> en el Kárdex.
@@ -1104,9 +1140,40 @@ export default function AdminConsignmentPage() {
             </div>
 
             <form onSubmit={handleCreateDelivery} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block uppercase font-bold mb-1">Socio / Tienda *</label>
+              {/* Toggle: Existing Partner vs Quick New Partner */}
+              <div className="space-y-3 p-3.5 bg-[#F4F7F9] border border-[#B1C7D4]/60">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="uppercase font-bold text-[10px] tracking-wider text-[#605246]">
+                    Destinatario (Socio / Tienda)
+                  </span>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      disabled={partners.length === 0}
+                      onClick={() => setDeliveryPartnerMode("existing")}
+                      className={`px-2.5 py-1 text-[10px] font-bold uppercase border ${
+                        deliveryPartnerMode === "existing"
+                          ? "bg-[#5E1C23] border-[#5E1C23] text-white"
+                          : "bg-white border-[#B1C7D4] text-[#605246] disabled:opacity-40"
+                      }`}
+                    >
+                      Socio Existente ({partners.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeliveryPartnerMode("new")}
+                      className={`px-2.5 py-1 text-[10px] font-bold uppercase border ${
+                        deliveryPartnerMode === "new"
+                          ? "bg-[#5E1C23] border-[#5E1C23] text-white"
+                          : "bg-white border-[#B1C7D4] text-[#605246]"
+                      }`}
+                    >
+                      + Nuevo Socio Rápido
+                    </button>
+                  </div>
+                </div>
+
+                {deliveryPartnerMode === "existing" && partners.length > 0 ? (
                   <select
                     value={deliveryForm.partnerId}
                     onChange={(e) => {
@@ -1117,17 +1184,58 @@ export default function AdminConsignmentPage() {
                         commissionPercent: p ? String(p.commissionPercent) : prev.commissionPercent,
                       }));
                     }}
-                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
+                    className="w-full bg-white border border-[#B1C7D4] p-2.5"
                   >
                     {partners.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.businessName}
+                        {p.businessName} — {p.contactName} ({p.city})
                       </option>
                     ))}
                   </select>
-                </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      required
+                      placeholder="Nombre Comercial / Tienda *"
+                      value={quickPartner.businessName}
+                      onChange={(e) =>
+                        setQuickPartner({ ...quickPartner, businessName: e.target.value })
+                      }
+                      className="bg-white border border-[#B1C7D4] p-2"
+                    />
+                    <input
+                      required
+                      placeholder="Responsable / Contacto *"
+                      value={quickPartner.contactName}
+                      onChange={(e) =>
+                        setQuickPartner({ ...quickPartner, contactName: e.target.value })
+                      }
+                      className="bg-white border border-[#B1C7D4] p-2"
+                    />
+                    <input
+                      required
+                      placeholder="Teléfono / WhatsApp *"
+                      value={quickPartner.phone}
+                      onChange={(e) =>
+                        setQuickPartner({ ...quickPartner, phone: e.target.value })
+                      }
+                      className="bg-white border border-[#B1C7D4] p-2 font-mono"
+                    />
+                    <input
+                      placeholder="Ciudad (ej. Monterrey)"
+                      value={quickPartner.city}
+                      onChange={(e) =>
+                        setQuickPartner({ ...quickPartner, city: e.target.value })
+                      }
+                      className="bg-white border border-[#B1C7D4] p-2"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block uppercase font-bold mb-1">Fecha de Corte</label>
+                  <label className="block uppercase font-bold mb-1">Fecha de Corte / Liquidación</label>
                   <input
                     type="date"
                     value={deliveryForm.dueDate}
@@ -1136,7 +1244,7 @@ export default function AdminConsignmentPage() {
                   />
                 </div>
                 <div>
-                  <label className="block uppercase font-bold mb-1">Comisión (%)</label>
+                  <label className="block uppercase font-bold mb-1">Comisión / Descuento Socio (%)</label>
                   <input
                     type="number"
                     min={0}
@@ -1201,7 +1309,7 @@ export default function AdminConsignmentPage() {
                       >
                         {products.map((p) => (
                           <option key={p.sku} value={p.sku}>
-                            {p.sku} — {p.name}
+                            {p.sku} — {p.name} (${p.price.toLocaleString("es-MX")})
                           </option>
                         ))}
                       </select>
@@ -1258,12 +1366,45 @@ export default function AdminConsignmentPage() {
                 })}
               </div>
 
+              {/* Live Delivery Value Preview */}
+              {(() => {
+                const comm = Number(deliveryForm.commissionPercent) || 0;
+                const totalPairs = deliveryForm.items.reduce((a, r) => a + (r.qty || 0), 0);
+                const totalPublic = deliveryForm.items.reduce((a, r) => {
+                  const p = products.find((x) => x.sku === r.sku);
+                  return a + (p?.price || 0) * (r.qty || 0);
+                }, 0);
+                const totalNet = Math.round(totalPublic * (1 - comm / 100));
+                return (
+                  <div className="grid grid-cols-3 gap-2 p-3 bg-[#F4F7F9] border border-[#B1C7D4]/60 text-center">
+                    <div>
+                      <span className="text-[9px] uppercase font-bold text-[#849AAD] block">Total Pares</span>
+                      <span className="font-mono font-bold text-sm text-[#605246]">{totalPairs}</span>
+                    </div>
+                    <div>
+                      <span className="text-[9px] uppercase font-bold text-[#849AAD] block">Valor Público</span>
+                      <span className="font-mono font-bold text-sm text-[#605246]">
+                        ${totalPublic.toLocaleString("es-MX")}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[9px] uppercase font-bold text-[#849AAD] block">
+                        Valor Neto (-{comm}%)
+                      </span>
+                      <span className="font-mono font-bold text-sm text-[#5E1C23]">
+                        ${totalNet.toLocaleString("es-MX")} MXN
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div>
-                <label className="block uppercase font-bold mb-1">Observaciones de Entrega</label>
+                <label className="block uppercase font-bold mb-1">Observaciones / Condiciones Especiales</label>
                 <input
                   value={deliveryForm.notes}
                   onChange={(e) => setDeliveryForm({ ...deliveryForm, notes: e.target.value })}
-                  placeholder="Ej. Entregado en caja original con cubrepolvos"
+                  placeholder="Ej. Entregado en caja original con cubrepolvos, exhibición preferente"
                   className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5"
                 />
               </div>
@@ -1288,6 +1429,273 @@ export default function AdminConsignmentPage() {
           </div>
         </div>
       )}
+
+      {/* =========================================================
+          MODAL: REPORTE PDF EJECUTIVO DE CONSIGNACIÓN (IMPRIMIBLE)
+      ========================================================= */}
+      {pdfPreviewRecord && (() => {
+        const partner = partners.find((p) => p.id === pdfPreviewRecord.partnerId);
+        const comm = pdfPreviewRecord.commissionPercent || 0;
+        const factor = 1 - comm / 100;
+        const totalDelivered = pdfPreviewRecord.items.reduce((a, i) => a + i.deliveredQty, 0);
+        const totalPublicValue = pdfPreviewRecord.items.reduce(
+          (a, i) => a + i.deliveredQty * i.unitPrice,
+          0
+        );
+        const totalNetValue = Math.round(totalPublicValue * factor);
+        const totals = calcRecordTotals(pdfPreviewRecord);
+
+        return (
+          <div className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm overflow-y-auto p-3 sm:p-6 print:static print:bg-white print:p-0">
+            {/* Top floating bar (hidden on print) */}
+            <div className="max-w-4xl mx-auto mb-3 flex items-center justify-between bg-[#605246] text-white px-5 py-3 shadow-lg print:hidden">
+              <div className="text-xs">
+                <strong className="uppercase tracking-wider">Vista Previa · Reporte Ejecutivo PDF</strong>
+                <span className="block text-[10px] text-[#B1C7D4]">
+                  En el cuadro de impresión elige &ldquo;Guardar como PDF&rdquo; para descargar el archivo formal.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-4 py-2 bg-[#5E1C23] hover:bg-[#47151a] text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5"
+                >
+                  <Printer size={14} />
+                  <span>Imprimir / Guardar PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPdfPreviewRecord(null)}
+                  className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-bold uppercase"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+
+            {/* Printable Executive Document */}
+            <div className="max-w-4xl mx-auto bg-white border border-[#B1C7D4] p-8 sm:p-12 shadow-2xl space-y-6 text-[#605246] print:border-none print:shadow-none print:p-6">
+              {/* Document Header */}
+              <div className="flex items-start justify-between border-b-2 border-[#5E1C23] pb-5">
+                <div className="flex items-center gap-3">
+                  <CruzDeHierro size={28} color="#5E1C23" />
+                  <div>
+                    <h1 className="font-archivo text-2xl tracking-wider uppercase text-[#605246]">
+                      BRAVÍO WESTERN
+                    </h1>
+                    <p className="text-[10px] uppercase tracking-[0.2em] text-[#849AAD] font-bold">
+                      Taller Artesanal · León, Guanajuato, México · hola@braviowestern.com.mx
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] uppercase tracking-widest text-[#849AAD] font-bold block">
+                    REMISIÓN Y ACUERDO DE CONSIGNACIÓN
+                  </span>
+                  <span className="font-mono text-lg font-bold text-[#5E1C23] block">
+                    {pdfPreviewRecord.folio}
+                  </span>
+                  <span className="text-[11px] text-[#605246] block">
+                    Emisión: {new Date(pdfPreviewRecord.deliveredAt).toLocaleDateString("es-MX")}
+                  </span>
+                </div>
+              </div>
+
+              {/* Partner & Conditions Summary */}
+              <div className="grid grid-cols-2 gap-6 bg-[#F8FAFB] border border-[#B1C7D4]/60 p-4 text-xs">
+                <div className="space-y-1">
+                  <span className="text-[9px] uppercase tracking-widest text-[#849AAD] font-bold block">
+                    Datos del Consignatario (Socio / Tienda)
+                  </span>
+                  <p className="font-archivo text-sm uppercase text-[#605246]">
+                    {pdfPreviewRecord.partnerName}
+                  </p>
+                  {partner && (
+                    <>
+                      <p>
+                        <strong>Responsable:</strong> {partner.contactName}
+                      </p>
+                      <p>
+                        <strong>Tel / Correo:</strong> {partner.phone}
+                        {partner.email ? ` · ${partner.email}` : ""}
+                      </p>
+                      {(partner.address || partner.city) && (
+                        <p>
+                          <strong>Ubicación:</strong>{" "}
+                          {[partner.address, partner.city, partner.state].filter(Boolean).join(", ")}
+                        </p>
+                      )}
+                      {partner.rfc && (
+                        <p className="font-mono">
+                          <strong>RFC:</strong> {partner.rfc}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                <div className="space-y-1 border-l border-[#B1C7D4]/50 pl-5">
+                  <span className="text-[9px] uppercase tracking-widest text-[#849AAD] font-bold block">
+                    Condiciones Comerciales Acordadas
+                  </span>
+                  <p>
+                    <strong>Fecha de Entrega:</strong>{" "}
+                    {new Date(pdfPreviewRecord.deliveredAt).toLocaleDateString("es-MX")}
+                  </p>
+                  <p>
+                    <strong>Fecha Límite de Corte / Liquidación:</strong>{" "}
+                    <span className="font-mono font-bold text-[#5E1C23]">
+                      {pdfPreviewRecord.dueDate}
+                    </span>
+                  </p>
+                  <p>
+                    <strong>Comisión / Margen del Socio:</strong>{" "}
+                    <span className="font-mono font-bold">{comm}%</span> sobre precio público
+                  </p>
+                  <p>
+                    <strong>Total de Pares Entregados:</strong>{" "}
+                    <span className="font-mono font-bold">{totalDelivered} par(es)</span>
+                  </p>
+                  <p>
+                    <strong>Entregado por:</strong> {pdfPreviewRecord.createdBy}
+                  </p>
+                </div>
+              </div>
+
+              {/* Detailed Table */}
+              <div>
+                <h2 className="font-archivo text-xs uppercase tracking-wider text-[#605246] mb-2">
+                  Detalle de Mercancía Entregada a Consignación
+                </h2>
+                <table className="w-full text-left text-[11px] border border-[#B1C7D4]/70">
+                  <thead className="bg-[#605246] text-white uppercase text-[9px] font-bold">
+                    <tr>
+                      <th className="p-2.5">SKU</th>
+                      <th className="p-2.5">Modelo</th>
+                      <th className="p-2.5 text-center">Talla</th>
+                      <th className="p-2.5 text-center">Cant.</th>
+                      <th className="p-2.5 text-right">Precio Público</th>
+                      <th className="p-2.5 text-right">Precio Neto (-{comm}%)</th>
+                      <th className="p-2.5 text-right">Subtotal Neto</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#B1C7D4]/40">
+                    {pdfPreviewRecord.items.map((it, idx) => {
+                      const netUnit = Math.round(it.unitPrice * factor);
+                      const netSub = netUnit * it.deliveredQty;
+                      return (
+                        <tr key={`${it.sku}-${it.size}-${idx}`}>
+                          <td className="p-2.5 font-mono font-bold text-[#5E1C23]">{it.sku}</td>
+                          <td className="p-2.5 font-bold">{it.productName}</td>
+                          <td className="p-2.5 text-center font-mono">{it.size}</td>
+                          <td className="p-2.5 text-center font-mono font-bold">
+                            {it.deliveredQty}
+                          </td>
+                          <td className="p-2.5 text-right font-mono">
+                            ${it.unitPrice.toLocaleString("es-MX")}
+                          </td>
+                          <td className="p-2.5 text-right font-mono">
+                            ${netUnit.toLocaleString("es-MX")}
+                          </td>
+                          <td className="p-2.5 text-right font-mono font-bold text-[#605246]">
+                            ${netSub.toLocaleString("es-MX")}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Financial Totals Box */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                <div className="text-[11px] bg-[#F8FAFB] border border-[#B1C7D4]/50 p-3.5 space-y-1">
+                  <span className="font-bold uppercase text-[10px] text-[#5E1C23] block">
+                    Observaciones de la Remisión
+                  </span>
+                  <p className="text-[#605246]">
+                    {pdfPreviewRecord.notes ||
+                      "Mercancía entregada en cajas originales BRAVÍO Western, inspeccionada y en perfectas condiciones de piel y suela."}
+                  </p>
+                </div>
+
+                <div className="border border-[#B1C7D4] divide-y divide-[#B1C7D4]/40 text-xs font-mono">
+                  <div className="p-2.5 flex justify-between">
+                    <span className="font-sans text-[#849AAD] uppercase font-bold text-[10px]">
+                      Valor Total Precio Público:
+                    </span>
+                    <span className="font-bold">
+                      ${totalPublicValue.toLocaleString("es-MX")} MXN
+                    </span>
+                  </div>
+                  <div className="p-2.5 flex justify-between bg-[#5E1C23]/5">
+                    <span className="font-sans text-[#5E1C23] uppercase font-bold text-[10px]">
+                      Valor Total Neto Consignación (-{comm}%):
+                    </span>
+                    <span className="font-bold text-[#5E1C23] text-sm">
+                      ${totalNetValue.toLocaleString("es-MX")} MXN
+                    </span>
+                  </div>
+                  <div className="p-2.5 flex justify-between">
+                    <span className="font-sans text-[#849AAD] uppercase font-bold text-[10px]">
+                      Abonado / Liquidado a la Fecha:
+                    </span>
+                    <span className="text-emerald-700 font-bold">
+                      ${(pdfPreviewRecord.amountPaid || 0).toLocaleString("es-MX")} MXN
+                    </span>
+                  </div>
+                  <div className="p-2.5 flex justify-between">
+                    <span className="font-sans text-[#605246] uppercase font-bold text-[10px]">
+                      Pares Actualmente en Tienda:
+                    </span>
+                    <span className="font-bold">{totals.pendingPairs} par(es)</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Terms & Conditions */}
+              <div className="border-t border-[#B1C7D4]/60 pt-4 space-y-2">
+                <h3 className="font-archivo text-[11px] uppercase tracking-wider text-[#5E1C23]">
+                  Términos y Condiciones de Consignación
+                </h3>
+                <ol className="list-decimal list-inside space-y-1 text-[10px] text-[#605246] leading-relaxed">
+                  <li>
+                    <strong>Propiedad de la Mercancía:</strong> Las botas y artículos detallados en esta remisión son propiedad exclusiva de <strong>BRAVÍO Western</strong> hasta su total liquidación económica.
+                  </li>
+                  <li>
+                    <strong>Corte y Liquidación:</strong> El Consignatario se compromete a reportar las ventas realizadas y liquidar el importe neto correspondiente (precio público menos el {comm}% de comisión acordada) a más tardar en la fecha de corte indicada ({pdfPreviewRecord.dueDate}), vía transferencia SPEI o depósito bancario.
+                  </li>
+                  <li>
+                    <strong>Conservación y Devoluciones:</strong> Toda devolución de mercancía no vendida deberá entregarse en su caja original, sin signos de uso en suela ni daños en la piel. Cualquier daño, mancha, deterioro o extravío será cubierto por el Consignatario al Valor Neto de Consignación.
+                  </li>
+                  <li>
+                    <strong>Precios de Venta:</strong> El Consignatario respetará los precios oficiales al público establecidos por BRAVÍO Western, salvo autorización por escrito para campañas promocionales.
+                  </li>
+                </ol>
+              </div>
+
+              {/* Formal Signatures */}
+              <div className="grid grid-cols-2 gap-12 pt-12 text-center text-xs">
+                <div className="border-t border-[#605246] pt-2">
+                  <strong className="uppercase block">Entrega · BRAVÍO Western</strong>
+                  <span className="text-[10px] text-[#849AAD] block">
+                    {pdfPreviewRecord.createdBy} · León, Guanajuato
+                  </span>
+                </div>
+                <div className="border-t border-[#605246] pt-2">
+                  <strong className="uppercase block">
+                    Recibe a Consignación · {pdfPreviewRecord.partnerName}
+                  </strong>
+                  <span className="text-[10px] text-[#849AAD] block">
+                    Firma de conformidad ({partner?.contactName || "Nombre y Firma"})
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

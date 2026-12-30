@@ -94,7 +94,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#605246] flex flex-col md:flex-row font-[SpaceGrotesk]">
       {/* Sidebar */}
-      <aside className="w-full md:w-64 bg-white border-r border-[#B1C7D4]/50 flex-shrink-0 flex flex-col justify-between shadow-xs">
+      <aside className="w-full md:w-64 bg-white border-r border-[#B1C7D4]/50 flex-shrink-0 flex flex-col justify-between shadow-xs print:hidden">
         <div>
           {/* Brand header */}
           <div className="p-6 border-b border-[#B1C7D4]/40 flex items-center justify-between">

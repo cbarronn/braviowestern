@@ -60,8 +60,36 @@ export async function POST(req: NextRequest) {
     }
 
     if (entity === "delivery") {
+      let resolvedPartnerId = body.partnerId;
+
+      // Support inline quick-creation of a partner right inside the Delivery modal
+      if (!resolvedPartnerId && body.newPartner) {
+        const np = body.newPartner;
+        if (!np.businessName || !np.contactName || !np.phone) {
+          return NextResponse.json(
+            { error: "Para socio nuevo, nombre de tienda, contacto y teléfono son obligatorios." },
+            { status: 400 }
+          );
+        }
+        const createdPartner = db.createConsignmentPartner({
+          businessName: np.businessName,
+          contactName: np.contactName,
+          phone: np.phone,
+          email: np.email || "",
+          address: np.address || "",
+          city: np.city || "",
+          state: np.state || "",
+          rfc: np.rfc || "",
+          commissionPercent: Number(np.commissionPercent ?? body.commissionPercent ?? 20),
+          settlementDays: Number(np.settlementDays ?? 30),
+          status: "active",
+          notes: np.notes || "",
+        });
+        resolvedPartnerId = createdPartner.id;
+      }
+
       const record = db.createConsignmentDelivery({
-        partnerId: body.partnerId,
+        partnerId: resolvedPartnerId,
         dueDate: body.dueDate,
         commissionPercent:
           body.commissionPercent !== undefined ? Number(body.commissionPercent) : undefined,
