@@ -79,8 +79,11 @@ export default function AdminConsignmentPage() {
     items: [{ sku: "", size: "27 MX", qty: 1 }],
   });
 
-  // Executive PDF Preview Modal
+  // Executive PDF Preview Modal (single delivery agreement)
   const [pdfPreviewRecord, setPdfPreviewRecord] = useState<ConsignmentRecord | null>(null);
+
+  // Executive Performance & Efficiency PDF Modal ("all" or specific partnerId)
+  const [execReportTarget, setExecReportTarget] = useState<"all" | string | null>(null);
 
   // Payment input for selected delivery
   const [paymentAmount, setPaymentAmount] = useState("");
@@ -388,6 +391,9 @@ export default function AdminConsignmentPage() {
     }
     const pendingPairs = Math.max(0, delivered - sold - returned);
     const balanceDue = Math.max(0, Math.round(soldNet - paid));
+    const sellThroughPct = delivered > 0 ? Math.round((sold / delivered) * 100) : 0;
+    const returnPct = delivered > 0 ? Math.round((returned / delivered) * 100) : 0;
+    const collectionPct = soldNet > 0 ? Math.min(100, Math.round((paid / soldNet) * 100)) : 0;
 
     return {
       partner: p,
@@ -399,6 +405,9 @@ export default function AdminConsignmentPage() {
       soldNet: Math.round(soldNet),
       paid: Math.round(paid),
       balanceDue,
+      sellThroughPct,
+      returnPct,
+      collectionPct,
     };
   });
 
@@ -471,6 +480,15 @@ export default function AdminConsignmentPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setExecReportTarget("all")}
+            className="px-3.5 py-2.5 bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5"
+            title="Abrir reporte PDF ejecutivo consolidado de todos los socios"
+          >
+            <Printer size={14} />
+            <span>PDF Ejecutivo</span>
+          </button>
+
           <button
             onClick={() => (window.location.href = "/api/admin/consignment/export")}
             className="px-3.5 py-2.5 bg-white border border-[#B1C7D4] hover:bg-[#F4F7F9] text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5"
@@ -890,6 +908,14 @@ export default function AdminConsignmentPage() {
                           <span>Entregar</span>
                         </button>
                         <button
+                          onClick={() => setExecReportTarget(p.id)}
+                          className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1"
+                          title="Ver Reporte PDF Ejecutivo individual de este socio"
+                        >
+                          <Printer size={12} />
+                          <span>PDF</span>
+                        </button>
+                        <button
                           onClick={() => openEditPartner(p)}
                           className="p-2 bg-white border border-[#B1C7D4] hover:bg-[#F4F7F9]"
                           title="Editar socio"
@@ -915,54 +941,94 @@ export default function AdminConsignmentPage() {
 
       {/* TAB 3: REPORTE / ESTADO DE CUENTA POR SOCIO */}
       {activeTab === "report" && (
-        <div className="bg-white border border-[#B1C7D4]/60 overflow-x-auto rounded-sm shadow-xs">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#F4F7F9] border-b border-[#B1C7D4]/40 text-[#849AAD] uppercase text-[10px] font-bold">
-              <tr>
-                <th className="p-3.5">Tienda / Socio</th>
-                <th className="p-3.5 text-center">Entregados</th>
-                <th className="p-3.5 text-center">Vendidos</th>
-                <th className="p-3.5 text-center">Devueltos</th>
-                <th className="p-3.5 text-center">En Tienda</th>
-                <th className="p-3.5 text-right">Valor Afuera</th>
-                <th className="p-3.5 text-right">Vendido Neto</th>
-                <th className="p-3.5 text-right">Pagado</th>
-                <th className="p-3.5 text-right">Por Cobrar</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#B1C7D4]/20 font-mono">
-              {partnerSummaries.length === 0 ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F4F7F9] border border-[#B1C7D4]/60 p-4 text-xs">
+            <div>
+              <strong className="uppercase text-[#605246] block">
+                Reporte de Desempeño y Eficiencia por Socio
+              </strong>
+              <span className="text-[11px] text-[#849AAD]">
+                Genera el PDF ejecutivo consolidado de toda tu red o descarga el reporte individual de cada socio.
+              </span>
+            </div>
+            <button
+              onClick={() => setExecReportTarget("all")}
+              className="px-4 py-2 bg-[#5E1C23] hover:bg-[#47151a] text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 shadow-xs"
+            >
+              <Printer size={14} />
+              <span>PDF Ejecutivo Consolidado</span>
+            </button>
+          </div>
+
+          <div className="bg-white border border-[#B1C7D4]/60 overflow-x-auto rounded-sm shadow-xs">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#F4F7F9] border-b border-[#B1C7D4]/40 text-[#849AAD] uppercase text-[10px] font-bold">
                 <tr>
-                  <td colSpan={9} className="p-10 text-center font-sans text-xs text-[#849AAD]">
-                    Sin datos aún. Registra socios y entregas para ver el estado de cuenta consolidado.
-                  </td>
+                  <th className="p-3.5">Tienda / Socio</th>
+                  <th className="p-3.5 text-center">Entreg.</th>
+                  <th className="p-3.5 text-center">Vend.</th>
+                  <th className="p-3.5 text-center">Dev.</th>
+                  <th className="p-3.5 text-center">En Tienda</th>
+                  <th className="p-3.5 text-center">Eficiencia</th>
+                  <th className="p-3.5 text-right">Valor Afuera</th>
+                  <th className="p-3.5 text-right">Vendido Neto</th>
+                  <th className="p-3.5 text-right">Por Cobrar</th>
+                  <th className="p-3.5 text-right">Reporte</th>
                 </tr>
-              ) : (
-                partnerSummaries.map((s) => (
-                  <tr key={s.partner.id} className="hover:bg-[#F4F7F9]/60">
-                    <td className="p-3.5 font-sans">
-                      <span className="font-bold text-[#605246] block">{s.partner.businessName}</span>
-                      <span className="text-[10px] text-[#849AAD]">
-                        {s.partner.city} · Com. {s.partner.commissionPercent}%
-                      </span>
-                    </td>
-                    <td className="p-3.5 text-center">{s.delivered}</td>
-                    <td className="p-3.5 text-center text-emerald-700 font-bold">{s.sold}</td>
-                    <td className="p-3.5 text-center text-[#849AAD]">{s.returned}</td>
-                    <td className="p-3.5 text-center font-bold text-[#5E1C23]">{s.pendingPairs}</td>
-                    <td className="p-3.5 text-right">${s.pendingValue.toLocaleString("es-MX")}</td>
-                    <td className="p-3.5 text-right">${s.soldNet.toLocaleString("es-MX")}</td>
-                    <td className="p-3.5 text-right text-emerald-700">
-                      ${s.paid.toLocaleString("es-MX")}
-                    </td>
-                    <td className="p-3.5 text-right font-bold text-[#5E1C23]">
-                      ${s.balanceDue.toLocaleString("es-MX")}
+              </thead>
+              <tbody className="divide-y divide-[#B1C7D4]/20 font-mono">
+                {partnerSummaries.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="p-10 text-center font-sans text-xs text-[#849AAD]">
+                      Sin datos aún. Registra socios y entregas para ver el estado de cuenta consolidado.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  partnerSummaries.map((s) => (
+                    <tr key={s.partner.id} className="hover:bg-[#F4F7F9]/60">
+                      <td className="p-3.5 font-sans">
+                        <span className="font-bold text-[#605246] block">{s.partner.businessName}</span>
+                        <span className="text-[10px] text-[#849AAD]">
+                          {s.partner.city} · Com. {s.partner.commissionPercent}%
+                        </span>
+                      </td>
+                      <td className="p-3.5 text-center">{s.delivered}</td>
+                      <td className="p-3.5 text-center text-emerald-700 font-bold">{s.sold}</td>
+                      <td className="p-3.5 text-center text-[#849AAD]">{s.returned}</td>
+                      <td className="p-3.5 text-center font-bold text-[#5E1C23]">{s.pendingPairs}</td>
+                      <td className="p-3.5 text-center">
+                        <span
+                          className={`inline-block px-2 py-0.5 border text-[10px] font-bold rounded-sm ${
+                            s.sellThroughPct >= 70
+                              ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                              : s.sellThroughPct >= 40
+                              ? "bg-amber-50 text-amber-800 border-amber-300"
+                              : "bg-red-50 text-red-700 border-red-200"
+                          }`}
+                        >
+                          {s.sellThroughPct}%
+                        </span>
+                      </td>
+                      <td className="p-3.5 text-right">${s.pendingValue.toLocaleString("es-MX")}</td>
+                      <td className="p-3.5 text-right">${s.soldNet.toLocaleString("es-MX")}</td>
+                      <td className="p-3.5 text-right font-bold text-[#5E1C23]">
+                        ${s.balanceDue.toLocaleString("es-MX")}
+                      </td>
+                      <td className="p-3.5 text-right font-sans">
+                        <button
+                          onClick={() => setExecReportTarget(s.partner.id)}
+                          className="px-2.5 py-1 bg-white hover:bg-[#5E1C23] hover:text-white border border-[#5E1C23] text-[#5E1C23] text-[10px] font-bold uppercase inline-flex items-center gap-1 transition-colors"
+                        >
+                          <Printer size={11} />
+                          <span>PDF Socio</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -1691,6 +1757,312 @@ export default function AdminConsignmentPage() {
                     Firma de conformidad ({partner?.contactName || "Nombre y Firma"})
                   </span>
                 </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* =========================================================
+          MODAL: REPORTE PDF EJECUTIVO DE DESEMPEÑO & EFICIENCIA
+          (CONSOLIDADO TODOS LOS SOCIOS O INDIVIDUAL UNO POR UNO)
+      ========================================================= */}
+      {execReportTarget && (() => {
+        const isGlobal = execReportTarget === "all";
+        const scopedSummaries = isGlobal
+          ? [...partnerSummaries].sort((a, b) => b.sellThroughPct - a.sellThroughPct)
+          : partnerSummaries.filter((s) => s.partner.id === execReportTarget);
+
+        const singleSummary = !isGlobal ? scopedSummaries[0] : null;
+        const scopedRecords = isGlobal
+          ? records
+          : records.filter((r) => r.partnerId === execReportTarget);
+
+        const totDelivered = scopedSummaries.reduce((a, s) => a + s.delivered, 0);
+        const totSold = scopedSummaries.reduce((a, s) => a + s.sold, 0);
+        const totReturned = scopedSummaries.reduce((a, s) => a + s.returned, 0);
+        const totPending = scopedSummaries.reduce((a, s) => a + s.pendingPairs, 0);
+        const totPendingVal = scopedSummaries.reduce((a, s) => a + s.pendingValue, 0);
+        const totSoldNet = scopedSummaries.reduce((a, s) => a + s.soldNet, 0);
+        const totPaid = scopedSummaries.reduce((a, s) => a + s.paid, 0);
+        const totDue = scopedSummaries.reduce((a, s) => a + s.balanceDue, 0);
+
+        const effSellThrough = totDelivered > 0 ? Math.round((totSold / totDelivered) * 100) : 0;
+        const effReturn = totDelivered > 0 ? Math.round((totReturned / totDelivered) * 100) : 0;
+        const effCollection = totSoldNet > 0 ? Math.min(100, Math.round((totPaid / totSoldNet) * 100)) : 0;
+
+        const diagnosis =
+          totDelivered === 0
+            ? "Aún no se registran entregas de mercancía para este alcance."
+            : effSellThrough >= 70
+            ? `Desempeño Sobresaliente (${effSellThrough}% de rotación). Canal de alta eficiencia comercial; recomendado ampliar asignación de corridas y nuevos modelos.`
+            : effSellThrough >= 40
+            ? `Desempeño Saludable (${effSellThrough}% de rotación). Flujo constante de ventas; revisar tallas rezagadas en próximo corte.`
+            : `Rotación en Desarrollo (${effSellThrough}% de rotación). Se sugiere revisar exhibición en punto de venta, rotar modelos o ajustar mezcla de tallas.`;
+
+        return (
+          <div className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm overflow-y-auto p-3 sm:p-6 print:static print:bg-white print:p-0">
+            {/* Top Bar (hidden on print) */}
+            <div className="max-w-5xl mx-auto mb-3 flex flex-wrap items-center justify-between gap-3 bg-[#605246] text-white px-5 py-3 shadow-lg print:hidden">
+              <div className="flex items-center gap-3 text-xs">
+                <strong className="uppercase tracking-wider">
+                  Reporte Ejecutivo de Eficiencia · PDF
+                </strong>
+                <select
+                  value={execReportTarget}
+                  onChange={(e) => setExecReportTarget(e.target.value)}
+                  className="bg-white/15 border border-white/30 text-white px-2.5 py-1 text-xs rounded-sm focus:outline-none"
+                >
+                  <option value="all" className="text-black">
+                    Consolidado: Todos los Socios ({partners.length})
+                  </option>
+                  {partners.map((p) => (
+                    <option key={p.id} value={p.id} className="text-black">
+                      Individual: {p.businessName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-4 py-2 bg-[#5E1C23] hover:bg-[#47151a] text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5"
+                >
+                  <Printer size={14} />
+                  <span>Imprimir / Guardar PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExecReportTarget(null)}
+                  className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-bold uppercase"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+
+            {/* Printable Executive Report */}
+            <div className="max-w-5xl mx-auto bg-white border border-[#B1C7D4] p-8 sm:p-10 shadow-2xl space-y-6 text-[#605246] print:border-none print:shadow-none print:p-5">
+              {/* Header */}
+              <div className="flex items-start justify-between border-b-2 border-[#5E1C23] pb-5">
+                <div className="flex items-center gap-3">
+                  <CruzDeHierro size={28} color="#5E1C23" />
+                  <div>
+                    <h1 className="font-archivo text-2xl uppercase tracking-wider text-[#605246]">
+                      BRAVÍO WESTERN
+                    </h1>
+                    <p className="text-[10px] uppercase tracking-[0.2em] text-[#849AAD] font-bold">
+                      Reporte Ejecutivo de Consignación, Ventas y Eficiencia
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right text-xs">
+                  <span className="text-[10px] uppercase tracking-widest text-[#5E1C23] font-bold block">
+                    {isGlobal ? "CONSOLIDADO DE RED" : "REPORTE INDIVIDUAL DE SOCIO"}
+                  </span>
+                  <span className="font-archivo text-base uppercase block">
+                    {isGlobal ? `Todos los Socios (${partners.length})` : singleSummary?.partner.businessName}
+                  </span>
+                  <span className="text-[10px] text-[#849AAD] block">
+                    Corte emitido: {new Date().toLocaleString("es-MX")}
+                  </span>
+                </div>
+              </div>
+
+              {/* Single Partner Profile Box */}
+              {singleSummary && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 bg-[#F8FAFB] border border-[#B1C7D4]/60 p-4 text-xs">
+                  <div>
+                    <span className="text-[9px] uppercase font-bold text-[#849AAD] block">Responsable</span>
+                    <span className="font-bold">{singleSummary.partner.contactName}</span>
+                  </div>
+                  <div>
+                    <span className="text-[9px] uppercase font-bold text-[#849AAD] block">Teléfono / Ciudad</span>
+                    <span className="font-mono">
+                      {singleSummary.partner.phone} · {singleSummary.partner.city}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[9px] uppercase font-bold text-[#849AAD] block">Comisión / Corte</span>
+                    <span className="font-mono font-bold text-[#5E1C23]">
+                      {singleSummary.partner.commissionPercent}% · c/{singleSummary.partner.settlementDays} días
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[9px] uppercase font-bold text-[#849AAD] block">RFC</span>
+                    <span className="font-mono">{singleSummary.partner.rfc || "No registrado"}</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Executive KPIs Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div className="p-3.5 bg-[#F8FAFB] border border-[#B1C7D4]/60">
+                  <span className="text-[9px] uppercase font-bold text-[#849AAD] block">
+                    Entregados / Vendidos
+                  </span>
+                  <span className="font-archivo text-xl text-[#605246] block mt-1">
+                    {totDelivered} / <span className="text-emerald-700">{totSold}</span>
+                  </span>
+                  <span className="text-[10px] text-[#849AAD]">
+                    Devueltos: {totReturned} · En tienda: {totPending}
+                  </span>
+                </div>
+
+                <div className="p-3.5 bg-[#5E1C23]/5 border border-[#5E1C23]/40">
+                  <span className="text-[9px] uppercase font-bold text-[#5E1C23] block">
+                    Eficiencia Venta (Sell-Through)
+                  </span>
+                  <span className="font-archivo text-2xl text-[#5E1C23] block mt-1">
+                    {effSellThrough}%
+                  </span>
+                  <span className="text-[10px] text-[#849AAD]">Tasa devolución: {effReturn}%</span>
+                </div>
+
+                <div className="p-3.5 bg-[#F8FAFB] border border-[#B1C7D4]/60">
+                  <span className="text-[9px] uppercase font-bold text-[#849AAD] block">
+                    Vendido Neto / Cobrado
+                  </span>
+                  <span className="font-mono font-bold text-base text-emerald-700 block mt-1">
+                    ${totSoldNet.toLocaleString("es-MX")}
+                  </span>
+                  <span className="text-[10px] text-[#849AAD]">
+                    Cobranza: {effCollection}% (${totPaid.toLocaleString("es-MX")})
+                  </span>
+                </div>
+
+                <div className="p-3.5 bg-[#F8FAFB] border border-[#B1C7D4]/60">
+                  <span className="text-[9px] uppercase font-bold text-[#849AAD] block">
+                    Valor Afuera / Por Cobrar
+                  </span>
+                  <span className="font-mono font-bold text-base text-[#5E1C23] block mt-1">
+                    ${totPendingVal.toLocaleString("es-MX")}
+                  </span>
+                  <span className="text-[10px] font-bold text-red-700">
+                    Por cobrar: ${totDue.toLocaleString("es-MX")}
+                  </span>
+                </div>
+              </div>
+
+              {/* Automatic Executive Diagnosis */}
+              <div className="p-4 bg-[#F4F7F9] border-l-4 border-[#5E1C23] text-xs">
+                <span className="text-[10px] uppercase font-bold tracking-wider text-[#5E1C23] block mb-1">
+                  Diagnóstico Ejecutivo de Eficiencia
+                </span>
+                <p className="text-[#605246] leading-relaxed">{diagnosis}</p>
+              </div>
+
+              {/* Table: Global Partner Ranking OR Individual Item Breakdown */}
+              {isGlobal ? (
+                <div>
+                  <h2 className="font-archivo text-xs uppercase tracking-wider text-[#605246] mb-2">
+                    Comparativo y Ranking de Eficiencia por Socio
+                  </h2>
+                  <table className="w-full text-left text-[11px] border border-[#B1C7D4]/70">
+                    <thead className="bg-[#605246] text-white uppercase text-[9px] font-bold">
+                      <tr>
+                        <th className="p-2.5">Tienda / Socio</th>
+                        <th className="p-2.5 text-center">Entreg.</th>
+                        <th className="p-2.5 text-center">Vend.</th>
+                        <th className="p-2.5 text-center">Dev.</th>
+                        <th className="p-2.5 text-center">En Tienda</th>
+                        <th className="p-2.5 text-center">Eficiencia</th>
+                        <th className="p-2.5 text-center">Cobranza</th>
+                        <th className="p-2.5 text-right">Valor Afuera</th>
+                        <th className="p-2.5 text-right">Vendido Neto</th>
+                        <th className="p-2.5 text-right">Por Cobrar</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#B1C7D4]/40 font-mono">
+                      {scopedSummaries.map((s) => (
+                        <tr key={s.partner.id}>
+                          <td className="p-2.5 font-sans">
+                            <strong className="block text-[#605246]">{s.partner.businessName}</strong>
+                            <span className="text-[9px] text-[#849AAD]">
+                              {s.partner.city} · Com. {s.partner.commissionPercent}%
+                            </span>
+                          </td>
+                          <td className="p-2.5 text-center">{s.delivered}</td>
+                          <td className="p-2.5 text-center text-emerald-700 font-bold">{s.sold}</td>
+                          <td className="p-2.5 text-center text-[#849AAD]">{s.returned}</td>
+                          <td className="p-2.5 text-center font-bold">{s.pendingPairs}</td>
+                          <td className="p-2.5 text-center font-bold text-[#5E1C23]">
+                            {s.sellThroughPct}%
+                          </td>
+                          <td className="p-2.5 text-center">{s.collectionPct}%</td>
+                          <td className="p-2.5 text-right">${s.pendingValue.toLocaleString("es-MX")}</td>
+                          <td className="p-2.5 text-right">${s.soldNet.toLocaleString("es-MX")}</td>
+                          <td className="p-2.5 text-right font-bold text-[#5E1C23]">
+                            ${s.balanceDue.toLocaleString("es-MX")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div>
+                  <h2 className="font-archivo text-xs uppercase tracking-wider text-[#605246] mb-2">
+                    Desglose Histórico de Todo el Producto Entregado y Rotación por Modelo
+                  </h2>
+                  <table className="w-full text-left text-[11px] border border-[#B1C7D4]/70">
+                    <thead className="bg-[#605246] text-white uppercase text-[9px] font-bold">
+                      <tr>
+                        <th className="p-2.5">Folio / Fecha</th>
+                        <th className="p-2.5">SKU / Modelo</th>
+                        <th className="p-2.5 text-center">Talla</th>
+                        <th className="p-2.5 text-center">Entreg.</th>
+                        <th className="p-2.5 text-center">Vend.</th>
+                        <th className="p-2.5 text-center">Dev.</th>
+                        <th className="p-2.5 text-center">En Tienda</th>
+                        <th className="p-2.5 text-center">Eficiencia</th>
+                        <th className="p-2.5 text-right">Vendido Neto</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#B1C7D4]/40 font-mono">
+                      {scopedRecords.flatMap((rec) => {
+                        const f = 1 - (rec.commissionPercent || 0) / 100;
+                        return rec.items.map((it, idx) => {
+                          const pend = Math.max(0, it.deliveredQty - it.soldQty - it.returnedQty);
+                          const eff =
+                            it.deliveredQty > 0
+                              ? Math.round((it.soldQty / it.deliveredQty) * 100)
+                              : 0;
+                          const soldNet = Math.round(it.soldQty * it.unitPrice * f);
+                          return (
+                            <tr key={`${rec.id}-${it.sku}-${it.size}-${idx}`}>
+                              <td className="p-2.5">
+                                <span className="font-bold text-[#5E1C23] block">{rec.folio}</span>
+                                <span className="text-[9px] text-[#849AAD]">
+                                  {new Date(rec.deliveredAt).toLocaleDateString("es-MX")}
+                                </span>
+                              </td>
+                              <td className="p-2.5 font-sans">
+                                <span className="font-mono text-[10px] text-[#849AAD] block">{it.sku}</span>
+                                <strong>{it.productName}</strong>
+                              </td>
+                              <td className="p-2.5 text-center">{it.size}</td>
+                              <td className="p-2.5 text-center">{it.deliveredQty}</td>
+                              <td className="p-2.5 text-center text-emerald-700 font-bold">{it.soldQty}</td>
+                              <td className="p-2.5 text-center text-[#849AAD]">{it.returnedQty}</td>
+                              <td className="p-2.5 text-center font-bold text-[#5E1C23]">{pend}</td>
+                              <td className="p-2.5 text-center font-bold">{eff}%</td>
+                              <td className="p-2.5 text-right font-bold">
+                                ${soldNet.toLocaleString("es-MX")}
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              <div className="border-t border-[#B1C7D4]/50 pt-4 flex items-center justify-between text-[10px] text-[#849AAD]">
+                <span>BRAVÍO Western · Dirección Comercial & Control de Almacén · León, Gto.</span>
+                <span>Documento generado desde BRAVÍO Control</span>
               </div>
             </div>
           </div>

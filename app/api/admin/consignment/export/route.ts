@@ -32,6 +32,9 @@ export async function GET() {
 
       const pendingPairs = Math.max(0, delivered - sold - returned);
       const balanceDue = Math.max(0, Math.round((soldNetValue - paid) * 100) / 100);
+      const sellThroughPct = delivered > 0 ? Math.round((sold / delivered) * 100) : 0;
+      const returnPct = delivered > 0 ? Math.round((returned / delivered) * 100) : 0;
+      const collectionPct = soldNetValue > 0 ? Math.round((paid / soldNetValue) * 100) : 0;
 
       return {
         Tienda_Socio: p.businessName,
@@ -46,6 +49,9 @@ export async function GET() {
         Pares_Vendidos: sold,
         Pares_Devueltos: returned,
         Pares_En_Consignacion: pendingPairs,
+        Eficiencia_Venta_Pct: `${sellThroughPct}%`,
+        Tasa_Devolucion_Pct: `${returnPct}%`,
+        Eficiencia_Cobranza_Pct: `${collectionPct}%`,
         Valor_Mercancia_Afuera_MXN: Math.round(pendingValue),
         Total_Vendido_Neto_MXN: Math.round(soldNetValue),
         Pagado_MXN: Math.round(paid),
