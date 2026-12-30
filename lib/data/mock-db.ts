@@ -31,6 +31,7 @@ import {
   NewsletterSubscriber,
   NewsletterCampaignRecord,
   ExpenseRecord,
+  ExpenseAttachment,
   ExpenseCategory,
   ExpensePaymentMethod,
   ExpenseType
@@ -2466,11 +2467,16 @@ class MockDatabase {
     category: ExpenseCategory;
     concept: string;
     vendor: string;
+    vendorRfc?: string;
     amount: number;
+    subtotal?: number;
+    iva?: number;
     paymentMethod: ExpensePaymentMethod;
     expenseType: ExpenseType;
     invoiceRef?: string;
+    uuid?: string;
     isDeductible: boolean;
+    attachments?: ExpenseAttachment[];
     notes?: string;
     createdBy: string;
   }): ExpenseRecord {
@@ -2483,11 +2489,16 @@ class MockDatabase {
       category: data.category,
       concept: data.concept.trim(),
       vendor: data.vendor.trim() || "Sin especificar",
+      vendorRfc: data.vendorRfc?.trim() || undefined,
       amount: Math.max(0, Number(data.amount) || 0),
+      subtotal: data.subtotal !== undefined ? Math.max(0, Number(data.subtotal) || 0) : undefined,
+      iva: data.iva !== undefined ? Math.max(0, Number(data.iva) || 0) : undefined,
       paymentMethod: data.paymentMethod,
       expenseType: data.expenseType,
       invoiceRef: data.invoiceRef?.trim() || undefined,
+      uuid: data.uuid?.trim() || undefined,
       isDeductible: Boolean(data.isDeductible),
+      attachments: Array.isArray(data.attachments) ? data.attachments : [],
       notes: data.notes?.trim() || undefined,
       createdBy: data.createdBy || "Admin",
       createdAt: new Date().toISOString(),

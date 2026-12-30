@@ -470,6 +470,13 @@ export type ExpensePaymentMethod =
 
 export type ExpenseType = "fijo" | "variable";
 
+export interface ExpenseAttachment {
+  name: string;
+  url: string;
+  kind: "xml" | "pdf" | "image" | "other";
+  sizeBytes?: number;
+}
+
 export interface ExpenseRecord {
   id: string;
   folio: string; // e.g. GAS-2026-0001
@@ -477,11 +484,16 @@ export interface ExpenseRecord {
   category: ExpenseCategory;
   concept: string;
   vendor: string;
+  vendorRfc?: string;
   amount: number;
+  subtotal?: number;
+  iva?: number;
   paymentMethod: ExpensePaymentMethod;
   expenseType: ExpenseType;
   invoiceRef?: string;
+  uuid?: string;
   isDeductible: boolean;
+  attachments?: ExpenseAttachment[];
   notes?: string;
   createdBy: string;
   createdAt: string;

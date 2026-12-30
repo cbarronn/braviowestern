@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Wallet,
   Plus,
@@ -25,8 +25,13 @@ import {
   MoreHorizontal,
   Calendar,
   FileText,
+  Upload,
+  Paperclip,
+  FileCode2,
+  Sparkles,
 } from "lucide-react";
 import {
+  ExpenseAttachment,
   ExpenseCategory,
   ExpensePaymentMethod,
   ExpenseRecord,
@@ -174,6 +179,139 @@ function fmtMXN(n: number) {
   return `$${Math.round(n || 0).toLocaleString("es-MX")}`;
 }
 
+function guessCategoryFromText(text: string): {
+  category: ExpenseCategory;
+  expenseType: ExpenseType;
+} {
+  const t = text.toUpperCase();
+  if (/META|FACEBOOK|INSTAGRAM|GOOGLE\s*ADS|TIKTOK|PUBLICIDAD|MARKETING|PAUTA|FOTOGRAF/.test(t)) {
+    return { category: "publicidad", expenseType: "variable" };
+  }
+  if (/CFE|COMISION FEDERAL DE ELECTRICIDAD|TELMEX|TELCEL|TOTALPLAY|IZZI|AGUA|SAPAL|RENTA|ARRENDAMIENTO|LUZ|INTERNET/.test(t)) {
+    return { category: "servicios", expenseType: "fijo" };
+  }
+  if (/DHL|ESTAFETA|FEDEX|UPS|PAQUETEXPRESS|REDPACK|ENVIOCLICK|SKYDROPX|MENSAJERIA|PAQUETERIA|FLETE|GUIA/.test(t)) {
+    return { category: "mensajeria", expenseType: "variable" };
+  }
+  if (/NOMINA|SUELDO|SALARIO|AGUINALDO|HONORARIOS\s*VENTAS/.test(t)) {
+    return { category: "nomina", expenseType: "fijo" };
+  }
+  if (/PIEL|CUERO|CURTIDUR|SUELA|HORMA|TALLER|MAQUILA|CALZADO|BOTA|HERRAJE/.test(t)) {
+    return { category: "produccion", expenseType: "variable" };
+  }
+  if (/CAJA|CARTON|EMPAQUE|ETIQUETA|BOLSA|PAPEL\s*SEDA/.test(t)) {
+    return { category: "empaque", expenseType: "variable" };
+  }
+  if (/VERCEL|MICROSOFT|ADOBE|CANVA|GOOGLE\s*WORKSPACE|AMAZON\s*WEB|DOMINIO|HOSTING|SOFTWARE|SUSCRIPCION/.test(t)) {
+    return { category: "software", expenseType: "fijo" };
+  }
+  if (/SAT|IMPUESTO|CONTADOR|CONTABILIDAD|COMISION\s*BANCARIA|MERCADOPAGO/.test(t)) {
+    return { category: "impuestos", expenseType: "variable" };
+  }
+  return { category: "otros", expenseType: "variable" };
+}
+
+function mapSatFormaPago(code: string): ExpensePaymentMethod {
+  const c = (code || "").trim();
+  if (c === "01") return "efectivo";
+  if (c === "03") return "transferencia";
+  if (c === "04" || c === "28" || c === "29") return "tarjeta";
+  return "transferencia";
+}
+
+function findXmlEl(doc: Document, localName: string): Element | null {
+  const all = doc.getElementsByTagName("*");
+  const target = localName.toLowerCase();
+  for (let i = 0; i < all.length; i++) {
+    const ln = (all[i].localName || all[i].nodeName.split(":").pop() || "").toLowerCase();
+    if (ln === target) return all[i];
+  }
+  return null;
+}
+
+function findAllXmlEls(doc: Document, localName: string): Element[] {
+  const res: Element[] = [];
+  const all = doc.getElementsByTagName("*");
+  const target = localName.toLowerCase();
+  for (let i = 0; i < all.length; i++) {
+    const ln = (all[i].localName || all[i].nodeName.split(":").pop() || "").toLowerCase();
+    if (ln === target) res.push(all[i]);
+  }
+  return res;
+}
+
+function parseCfdiXml(xmlText: string) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(xmlText, "text/xml");
+  if (doc.getElementsByTagName("parsererror").length > 0) {
+    return null;
+  }
+
+  const comp = findXmlEl(doc, "Comprobante");
+  if (!comp) return null;
+
+  const emisor = findXmlEl(doc, "Emisor");
+  const timbre = findXmlEl(doc, "TimbreFiscalDigital");
+  const conceptos = findAllXmlEls(doc, "Concepto");
+  const impuestosEls = findAllXmlEls(doc, "Impuestos");
+
+  const fechaRaw = comp.getAttribute("Fecha") || comp.getAttribute("fecha") || "";
+  const date = /^\d{4}-\d{2}-\d{2}/.test(fechaRaw)
+    ? fechaRaw.slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+
+  const total = Number(comp.getAttribute("Total") || comp.getAttribute("total") || 0);
+  const subtotal = Number(comp.getAttribute("SubTotal") || comp.getAttribute("subTotal") || 0);
+  const serie = comp.getAttribute("Serie") || comp.getAttribute("serie") || "";
+  const folio = comp.getAttribute("Folio") || comp.getAttribute("folio") || "";
+  const formaPago = comp.getAttribute("FormaPago") || comp.getAttribute("formaPago") || "";
+
+  let iva = 0;
+  for (const imp of impuestosEls) {
+    const tras = imp.getAttribute("TotalImpuestosTrasladados");
+    if (tras) {
+      iva = Number(tras) || 0;
+    }
+  }
+
+  const vendor = emisor?.getAttribute("Nombre") || emisor?.getAttribute("nombre") || "";
+  const vendorRfc = emisor?.getAttribute("Rfc") || emisor?.getAttribute("rfc") || "";
+  const uuid = timbre?.getAttribute("UUID") || timbre?.getAttribute("uuid") || "";
+
+  const descriptions = conceptos
+    .map((c) => c.getAttribute("Descripcion") || c.getAttribute("descripcion") || "")
+    .filter(Boolean);
+  const concept =
+    descriptions.length === 0
+      ? vendor
+        ? `Factura ${vendor}`
+        : "Factura CFDI"
+      : descriptions.length === 1
+      ? descriptions[0].slice(0, 140)
+      : `${descriptions[0].slice(0, 90)} (+${descriptions.length - 1} conceptos)`;
+
+  const invoiceRef =
+    [serie, folio].filter(Boolean).join("-") ||
+    (uuid ? uuid.slice(0, 8).toUpperCase() : "");
+
+  const { category, expenseType } = guessCategoryFromText(`${vendor} ${descriptions.join(" ")}`);
+
+  return {
+    date,
+    amount: total > 0 ? total : subtotal,
+    subtotal: subtotal > 0 ? subtotal : undefined,
+    iva: iva > 0 ? iva : undefined,
+    vendor: vendor || vendorRfc || "Emisor CFDI",
+    vendorRfc,
+    concept,
+    invoiceRef,
+    uuid,
+    paymentMethod: mapSatFormaPago(formaPago),
+    category,
+    expenseType,
+  };
+}
+
 export default function AdminFinancePage() {
   const [period, setPeriod] = useState<string>("this_month");
   const [customMonth, setCustomMonth] = useState<string>("");
@@ -190,16 +328,24 @@ export default function AdminFinancePage() {
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
+  const [xmlNotice, setXmlNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [form, setForm] = useState({
     date: new Date().toISOString().slice(0, 10),
     category: "publicidad" as ExpenseCategory,
     concept: "",
     vendor: "",
+    vendorRfc: "",
     amount: "",
+    subtotal: "",
+    iva: "",
     paymentMethod: "transferencia" as ExpensePaymentMethod,
     expenseType: "variable" as ExpenseType,
     invoiceRef: "",
+    uuid: "",
     isDeductible: true,
+    attachments: [] as ExpenseAttachment[],
     notes: "",
   });
 
@@ -237,19 +383,25 @@ export default function AdminFinancePage() {
 
   const openNewModal = (presetCategory?: ExpenseCategory) => {
     setEditingId(null);
+    setXmlNotice(null);
     setForm({
       date: new Date().toISOString().slice(0, 10),
       category: presetCategory || "publicidad",
       concept: "",
       vendor: "",
+      vendorRfc: "",
       amount: "",
+      subtotal: "",
+      iva: "",
       paymentMethod: "transferencia",
       expenseType:
         presetCategory === "nomina" || presetCategory === "servicios" || presetCategory === "software"
           ? "fijo"
           : "variable",
       invoiceRef: "",
+      uuid: "",
       isDeductible: true,
+      attachments: [],
       notes: "",
     });
     setIsModalOpen(true);
@@ -257,19 +409,97 @@ export default function AdminFinancePage() {
 
   const openEditModal = (e: ExpenseRecord) => {
     setEditingId(e.id);
+    setXmlNotice(null);
     setForm({
       date: e.date,
       category: e.category,
       concept: e.concept,
       vendor: e.vendor,
+      vendorRfc: e.vendorRfc || "",
       amount: String(e.amount),
+      subtotal: e.subtotal !== undefined ? String(e.subtotal) : "",
+      iva: e.iva !== undefined ? String(e.iva) : "",
       paymentMethod: e.paymentMethod,
       expenseType: e.expenseType,
       invoiceRef: e.invoiceRef || "",
+      uuid: e.uuid || "",
       isDeductible: e.isDeductible,
+      attachments: e.attachments || [],
       notes: e.notes || "",
     });
     setIsModalOpen(true);
+  };
+
+  const handleReceiptFilesSelected = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const fileArr = Array.from(files);
+    setUploadingFiles(true);
+
+    try {
+      // 1. If any file is an XML CFDI, parse it immediately and auto-fill the form!
+      const xmlFile = fileArr.find(
+        (f) => f.name.toLowerCase().endsWith(".xml") || f.type.includes("xml")
+      );
+      if (xmlFile) {
+        try {
+          const xmlText = await xmlFile.text();
+          const parsed = parseCfdiXml(xmlText);
+          if (parsed) {
+            setForm((prev) => ({
+              ...prev,
+              date: parsed.date || prev.date,
+              amount: parsed.amount ? String(parsed.amount) : prev.amount,
+              subtotal: parsed.subtotal !== undefined ? String(parsed.subtotal) : prev.subtotal,
+              iva: parsed.iva !== undefined ? String(parsed.iva) : prev.iva,
+              vendor: parsed.vendor || prev.vendor,
+              vendorRfc: parsed.vendorRfc || prev.vendorRfc,
+              concept: parsed.concept || prev.concept,
+              invoiceRef: parsed.invoiceRef || prev.invoiceRef,
+              uuid: parsed.uuid || prev.uuid,
+              paymentMethod: parsed.paymentMethod || prev.paymentMethod,
+              category: parsed.category || prev.category,
+              expenseType: parsed.expenseType || prev.expenseType,
+              isDeductible: true,
+            }));
+            setXmlNotice(
+              `XML CFDI leído automáticamente: ${parsed.vendor}${parsed.vendorRfc ? ` (${parsed.vendorRfc})` : ""} · Total ${fmtMXN(parsed.amount)} MXN${parsed.iva ? ` (IVA ${fmtMXN(parsed.iva)})` : ""}`
+            );
+          } else {
+            showToast("El archivo XML se adjuntó pero no corresponde a un CFDI estándar.", "error");
+          }
+        } catch {
+          showToast("No se pudo leer el contenido del XML.", "error");
+        }
+      }
+
+      // 2. Upload all selected files (XML, PDF, images/receipts) to storage
+      const fd = new FormData();
+      fileArr.forEach((f) => fd.append("files", f));
+      const res = await fetch("/api/admin/finance/upload", {
+        method: "POST",
+        body: fd,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || "Error subiendo comprobante.", "error");
+        return;
+      }
+
+      setForm((prev) => ({
+        ...prev,
+        attachments: [...prev.attachments, ...(data.attachments || [])],
+      }));
+      showToast(
+        fileArr.length === 1
+          ? `Comprobante "${fileArr[0].name}" adjuntado.`
+          : `${fileArr.length} comprobantes adjuntados.`
+      );
+    } catch {
+      showToast("Error de conexión al subir comprobantes.", "error");
+    } finally {
+      setUploadingFiles(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
   };
 
   const handleSave = async (ev: React.FormEvent) => {
@@ -826,13 +1056,39 @@ export default function AdminFinancePage() {
                         <span className="text-[#849AAD] capitalize">{e.paymentMethod}</span>
                       </td>
                       <td className="p-3.5 text-center whitespace-nowrap">
-                        {e.isDeductible ? (
-                          <span className="inline-block px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[9px] font-bold uppercase">
-                            Deducible{e.invoiceRef ? ` · ${e.invoiceRef}` : ""}
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-[#849AAD]">Sin factura</span>
-                        )}
+                        <div className="flex flex-col items-center gap-1">
+                          {e.isDeductible ? (
+                            <span className="inline-block px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[9px] font-bold uppercase">
+                              Deducible{e.invoiceRef ? ` · ${e.invoiceRef}` : ""}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-[#849AAD]">Sin factura</span>
+                          )}
+                          {e.attachments && e.attachments.length > 0 && (
+                            <div className="flex flex-wrap justify-center gap-1">
+                              {e.attachments.map((att, idx) => (
+                                <a
+                                  key={`${e.id}-att-${idx}`}
+                                  href={att.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={att.url.startsWith("data:") ? att.name : undefined}
+                                  title={att.name}
+                                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase border transition-colors ${
+                                    att.kind === "xml"
+                                      ? "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100"
+                                      : att.kind === "pdf"
+                                      ? "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100"
+                                      : "bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100"
+                                  }`}
+                                >
+                                  <Paperclip size={9} />
+                                  {att.kind === "image" ? "Foto" : att.kind.toUpperCase()}
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className="p-3.5 text-right font-mono font-bold text-rose-700 whitespace-nowrap">
                         -{fmtMXN(e.amount)}
@@ -900,6 +1156,94 @@ export default function AdminFinancePage() {
             </div>
 
             <form onSubmit={handleSave} className="space-y-4 text-xs">
+              {/* XML CFDI / PDF / Receipt Upload Zone */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".xml,.pdf,image/*,application/xml,text/xml,application/pdf"
+                className="hidden"
+                onChange={(e) => handleReceiptFilesSelected(e.target.files)}
+              />
+
+              <div
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleReceiptFilesSelected(e.dataTransfer.files);
+                }}
+                className="border-2 border-dashed border-[#B1C7D4] hover:border-[#5E1C23] bg-[#F8FAFB] rounded-sm p-4 space-y-2.5 transition-colors"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <FileCode2 size={20} className="text-[#5E1C23] flex-shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-bold text-[#605246] flex items-center gap-1.5">
+                        <span>Subir XML (CFDI), PDF o Foto de Recibo / Nota</span>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-amber-50 border border-amber-300 text-amber-900 text-[9px] uppercase rounded">
+                          <Sparkles size={9} /> Autollenado XML
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-[#849AAD] mt-0.5">
+                        Si subes el <strong>.xml</strong> de tu factura del SAT, llenamos automáticamente fecha, proveedor, RFC, concepto, folio y monto.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={uploadingFiles}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#5E1C23] hover:bg-[#47151a] disabled:opacity-50 text-white text-[11px] font-bold uppercase tracking-wider rounded-sm shadow-xs flex-shrink-0"
+                  >
+                    <Upload size={13} />
+                    <span>{uploadingFiles ? "Leyendo..." : "Examinar mi equipo"}</span>
+                  </button>
+                </div>
+
+                {xmlNotice && (
+                  <div className="p-2.5 bg-emerald-50 border border-emerald-300 text-emerald-900 text-[11px] font-bold rounded-sm flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-emerald-600 flex-shrink-0" />
+                    <span>{xmlNotice}</span>
+                  </div>
+                )}
+
+                {form.attachments.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {form.attachments.map((att, idx) => (
+                      <div
+                        key={`att-${idx}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-[#B1C7D4] rounded-sm text-[11px]"
+                      >
+                        <Paperclip size={11} className="text-[#5E1C23]" />
+                        <a
+                          href={att.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          download={att.url.startsWith("data:") ? att.name : undefined}
+                          className="font-mono text-[#605246] hover:text-[#5E1C23] max-w-[180px] truncate"
+                          title={att.name}
+                        >
+                          {att.name}
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((prev) => ({
+                              ...prev,
+                              attachments: prev.attachments.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          className="text-[#849AAD] hover:text-red-600"
+                          title="Quitar adjunto"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* Category Picker */}
               <div>
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-[#849AAD] mb-2">
