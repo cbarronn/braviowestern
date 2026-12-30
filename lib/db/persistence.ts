@@ -43,6 +43,7 @@ export interface PersistedDbSnapshot {
   consignmentSeq?: number;
   expenses?: any[];
   expenseSeq?: number;
+  media?: any[];
 }
 
 export function loadLocalSnapshotSync(): PersistedDbSnapshot | null {

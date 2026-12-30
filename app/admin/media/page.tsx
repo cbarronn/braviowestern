@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Upload,
   Folder,
+  FolderOpen,
   Image as ImageIcon,
   Edit2,
   Trash2,
@@ -16,6 +17,7 @@ import {
   Link2,
 } from "lucide-react";
 import { MediaItem, VirtualFolder, MediaType } from "@/lib/types";
+import MediaExplorerModal from "@/components/admin/MediaExplorerModal";
 
 const VIRTUAL_FOLDERS: VirtualFolder[] = [
   "Hombre",
@@ -41,12 +43,17 @@ export default function AdminMediaPage() {
 
   // New item upload form
   const [showUploadModal, setShowUploadModal] = useState(false);
+  const [showServerExplorer, setShowServerExplorer] = useState(false);
   const [newFileUrl, setNewFileUrl] = useState("");
+  const [extraUploadedUrls, setExtraUploadedUrls] = useState<string[]>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadingFromDevice, setUploadingFromDevice] = useState(false);
   const [newName, setNewName] = useState("");
   const [newAlt, setNewAlt] = useState("");
   const [newFolder, setNewFolder] = useState<VirtualFolder>("Productos");
   const [newCategory, setNewCategory] = useState<MediaType>("product");
   const [newSku, setNewSku] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const fetchMedia = async () => {
     try {
@@ -108,59 +115,114 @@ export default function AdminMediaPage() {
     }
   };
 
-  const handleSimulateUpload = (e: React.FormEvent) => {
+  const handleDeviceFilesSelected = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadError(null);
+    setUploadingFromDevice(true);
+    setUploadProgress(25);
+
+    try {
+      const formData = new FormData();
+      Array.from(files).forEach((f) => formData.append("files", f));
+
+      const res = await fetch("/api/admin/products/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success || !data.urls?.length) {
+        setUploadError(data.error || "No se pudo subir el archivo desde tu equipo.");
+        return;
+      }
+
+      setUploadProgress(100);
+      const urls: string[] = data.urls;
+      setNewFileUrl(urls[0]);
+      setExtraUploadedUrls(urls.slice(1));
+
+      if (!newName.trim()) {
+        const cleanBase = files[0].name
+          .replace(/\.[^.]+$/, "")
+          .replace(/[-_]+/g, " ")
+          .trim();
+        setNewName(cleanBase.charAt(0).toUpperCase() + cleanBase.slice(1));
+      }
+      if (!newAlt.trim()) {
+        const cleanBase = files[0].name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
+        setNewAlt(cleanBase);
+      }
+      if (files[0].type?.startsWith("video/")) {
+        setNewCategory("video");
+        setNewFolder("Videos");
+      }
+    } catch {
+      setUploadError("Error de conexión al subir el archivo.");
+    } finally {
+      setUploadingFromDevice(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleSaveUploadedMedia = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName || !newFileUrl) {
-      alert("Por favor completa los campos requeridos");
+    if (!newName.trim() || !newFileUrl.trim()) {
+      setUploadError("Selecciona una imagen de tu equipo (o pega una ruta) y asigna un nombre.");
       return;
     }
 
     setIsUploading(true);
-    setUploadProgress(20);
+    setUploadError(null);
+    try {
+      const allUrls = [newFileUrl.trim(), ...extraUploadedUrls];
+      for (let i = 0; i < allUrls.length; i++) {
+        const u = allUrls[i];
+        const lower = u.toLowerCase();
+        const isVideo = lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.startsWith("data:video/");
+        const ext = isVideo
+          ? "mp4"
+          : lower.endsWith(".png")
+          ? "png"
+          : lower.endsWith(".webp")
+          ? "webp"
+          : lower.endsWith(".svg")
+          ? "svg"
+          : "jpg";
 
-    const interval = setInterval(() => {
-      setUploadProgress((p) => {
-        if (p >= 90) {
-          clearInterval(interval);
-          return 90;
-        }
-        return p + 25;
-      });
-    }, 150);
+        await fetch("/api/admin/media", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: allUrls.length > 1 ? `${newName.trim()} (${i + 1})` : newName.trim(),
+            url: u,
+            storagePath: u,
+            fileType: ext,
+            mimeType: isVideo ? "video/mp4" : `image/${ext === "jpg" ? "jpeg" : ext}`,
+            sizeBytes: 350000,
+            virtualFolder: newFolder,
+            category: newCategory,
+            relatedSku: newSku.trim() || undefined,
+            altText: newAlt.trim() || newName.trim(),
+            sortOrder: mediaList.length + 1 + i,
+            status: "published",
+            uploadedBy: "Admin Marketing",
+          }),
+        });
+      }
 
-    setTimeout(async () => {
-      clearInterval(interval);
-      setUploadProgress(100);
-
-      await fetch("/api/admin/media", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: newName,
-          url: newFileUrl,
-          storagePath: newFileUrl,
-          fileType: newFileUrl.endsWith(".mp4") ? "mp4" : "webp",
-          mimeType: newFileUrl.endsWith(".mp4") ? "video/mp4" : "image/webp",
-          sizeBytes: 350000,
-          virtualFolder: newFolder,
-          category: newCategory,
-          relatedSku: newSku || undefined,
-          altText: newAlt,
-          sortOrder: mediaList.length + 1,
-          status: "published",
-          uploadedBy: "Admin Marketing",
-        }),
-      });
-
-      setIsUploading(false);
       setShowUploadModal(false);
       setUploadProgress(0);
       setNewName("");
       setNewFileUrl("");
+      setExtraUploadedUrls([]);
       setNewAlt("");
       setNewSku("");
       fetchMedia();
-    }, 900);
+    } catch {
+      setUploadError("Error al guardar en la biblioteca multimedia.");
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   const filtered = mediaList.filter((m) => {
@@ -464,7 +526,7 @@ export default function AdminMediaPage() {
       {/* Upload Modal */}
       {showUploadModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-white border border-[#B1C7D4]/60 rounded-sm shadow-xl max-w-lg w-full p-6 text-xs text-bravio-volcanic space-y-4">
+          <div className="bg-white border border-[#B1C7D4]/60 rounded-sm shadow-xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-6 text-xs text-bravio-volcanic space-y-4">
             <div className="flex justify-between items-center pb-3 border-b border-[#B1C7D4]/40">
               <h3 className="font-display text-base uppercase text-bravio-volcanic font-bold">
                 Subir Archivo a la Biblioteca
@@ -477,7 +539,87 @@ export default function AdminMediaPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSimulateUpload} className="space-y-4">
+            <form onSubmit={handleSaveUploadedMedia} className="space-y-4">
+              {/* Hidden native file input */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="image/*,video/mp4,video/webm"
+                className="hidden"
+                onChange={(e) => handleDeviceFilesSelected(e.target.files)}
+              />
+
+              {/* Examinar mi equipo (Drag & Drop + Click) */}
+              <div
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleDeviceFilesSelected(e.dataTransfer.files);
+                }}
+                className="border-2 border-dashed border-[#B1C7D4] hover:border-[#5E1C23] bg-[#F8FAFB] rounded-sm p-4 text-center space-y-2.5 transition-colors"
+              >
+                {newFileUrl ? (
+                  <div className="flex items-center gap-3 text-left bg-white border border-[#B1C7D4]/50 p-2 rounded-sm">
+                    <div className="w-16 h-16 bg-[#F4F7F9] border border-[#B1C7D4]/40 flex-shrink-0 overflow-hidden flex items-center justify-center">
+                      {newFileUrl.toLowerCase().endsWith(".mp4") ||
+                      newFileUrl.toLowerCase().endsWith(".webm") ? (
+                        <video src={newFileUrl} className="w-full h-full object-cover" muted />
+                      ) : (
+                        <img src={newFileUrl} alt="Vista previa" className="w-full h-full object-contain" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <span className="text-[11px] font-bold text-emerald-700 block">
+                        Archivo cargado listo para guardar
+                        {extraUploadedUrls.length > 0
+                          ? ` (+${extraUploadedUrls.length} más)`
+                          : ""}
+                      </span>
+                      <span className="text-[10px] font-mono text-bravio-tsunami block truncate">
+                        {newFileUrl}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <Upload className="w-6 h-6 mx-auto text-[#5E1C23]" />
+                    <p className="text-xs font-bold text-bravio-volcanic">
+                      Arrastra tus fotos aquí o examina tu equipo
+                    </p>
+                    <p className="text-[10px] text-bravio-tsunami">
+                      JPG, PNG, WEBP, AVIF, SVG o MP4 (puedes elegir una o varias a la vez)
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={uploadingFromDevice}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#5E1C23] hover:bg-[#47151a] disabled:opacity-50 text-white text-[11px] font-bold uppercase tracking-wider rounded-sm shadow-xs"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingFromDevice ? "Subiendo..." : "Examinar mi equipo"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowServerExplorer(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-bravio-volcanic text-[11px] font-bold uppercase tracking-wider rounded-sm"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    <span>Explorador Servidor</span>
+                  </button>
+                </div>
+              </div>
+
+              {uploadError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 text-[11px] rounded-sm">
+                  {uploadError}
+                </div>
+              )}
+
               <div>
                 <label className="block text-bravio-tsunami font-bold mb-1">Nombre Descriptivo *</label>
                 <input
@@ -497,7 +639,7 @@ export default function AdminMediaPage() {
                   type="text"
                   value={newFileUrl}
                   onChange={(e) => setNewFileUrl(e.target.value)}
-                  placeholder="/products/catalogo/bw-sin-ga-are/BW-SIN-GA-ARE.jpg"
+                  placeholder="Se llena automático al subir de tu equipo o pegar URL"
                   className="w-full bg-white border border-[#B1C7D4]/60 rounded-sm px-3 py-2 text-bravio-volcanic font-mono focus:outline-none focus:border-bravio-granate"
                 />
               </div>
@@ -581,16 +723,34 @@ export default function AdminMediaPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isUploading}
-                  className="px-5 py-2 bg-bravio-granate hover:bg-bravio-granate-light text-white rounded-sm font-sans tracking-wider uppercase font-bold shadow-sm"
+                  disabled={isUploading || uploadingFromDevice}
+                  className="px-5 py-2 bg-bravio-granate hover:bg-bravio-granate-light disabled:opacity-50 text-white rounded-sm font-sans tracking-wider uppercase font-bold shadow-sm"
                 >
-                  {isUploading ? "Cargando..." : "Subir Archivo"}
+                  {isUploading ? "Guardando..." : "Guardar en Biblioteca"}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* Server Media Explorer Modal */}
+      <MediaExplorerModal
+        isOpen={showServerExplorer}
+        mode="single"
+        title="Seleccionar archivo existente del servidor"
+        onClose={() => setShowServerExplorer(false)}
+        onSelect={(urls) => {
+          if (urls && urls.length > 0) {
+            setNewFileUrl(urls[0]);
+            if (!newName.trim()) {
+              const base = urls[0].split("/").pop()?.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ") || "";
+              if (base) setNewName(base);
+            }
+          }
+          setShowServerExplorer(false);
+        }}
+      />
     </div>
   );
 }

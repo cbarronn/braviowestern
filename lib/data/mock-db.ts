@@ -2815,6 +2815,7 @@ class MockDatabase {
     if (typeof snap.consignmentSeq === "number" && snap.consignmentSeq > 0) this.consignmentSeq = snap.consignmentSeq;
     if (Array.isArray(snap.expenses)) this.expenses = snap.expenses;
     if (typeof snap.expenseSeq === "number" && snap.expenseSeq > 0) this.expenseSeq = snap.expenseSeq;
+    if (Array.isArray(snap.media) && snap.media.length > 0) this.media = snap.media;
   }
 
   async hydrateFromCloud(): Promise<void> {
@@ -2882,6 +2883,7 @@ class MockDatabase {
       consignmentSeq: this.consignmentSeq,
       expenses: this.expenses,
       expenseSeq: this.expenseSeq,
+      media: this.media,
     };
   }
 

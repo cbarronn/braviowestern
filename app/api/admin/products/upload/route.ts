@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { put } from "@vercel/blob";
+import { getBlobToken } from "@/lib/db/persistence";
 import fs from "fs/promises";
 import path from "path";
 
@@ -9,9 +10,14 @@ const ALLOWED_TYPES = new Set([
   "image/png",
   "image/webp",
   "image/avif",
+  "image/gif",
+  "image/svg+xml",
+  "video/mp4",
+  "video/webm",
 ]);
 
-const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024; // 25MB
 
 export async function POST(req: NextRequest) {
   try {
@@ -34,14 +40,16 @@ export async function POST(req: NextRequest) {
 
       if (file.type && !ALLOWED_TYPES.has(file.type.toLowerCase())) {
         return NextResponse.json(
-          { error: `Formato no soportado (${file.name}). Usa JPG, PNG, WEBP o AVIF.` },
+          { error: `Formato no soportado (${file.name}). Usa JPG, PNG, WEBP, AVIF, SVG o MP4.` },
           { status: 400 }
         );
       }
 
-      if (file.size > MAX_SIZE_BYTES) {
+      const isVideo = file.type?.toLowerCase().startsWith("video/");
+      const maxAllowed = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+      if (file.size > maxAllowed) {
         return NextResponse.json(
-          { error: `La imagen ${file.name} excede el límite de 10 MB.` },
+          { error: `El archivo ${file.name} excede el límite de ${isVideo ? "25 MB" : "10 MB"}.` },
           { status: 400 }
         );
       }
@@ -55,10 +63,12 @@ export async function POST(req: NextRequest) {
       const buffer = Buffer.from(arrayBuffer);
 
       // 1. Prefer Vercel Blob in production when configured
-      if (process.env.BLOB_READ_WRITE_TOKEN) {
+      const blobToken = getBlobToken();
+      if (blobToken) {
         const blob = await put(`products/${filename}`, buffer, {
           access: "public",
           contentType: file.type || "image/jpeg",
+          token: blobToken,
         });
         uploadedUrls.push(blob.url);
         continue;
