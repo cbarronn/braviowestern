@@ -47,6 +47,7 @@ export default function AdminMediaPage() {
   const [newFileUrl, setNewFileUrl] = useState("");
   const [extraUploadedUrls, setExtraUploadedUrls] = useState<string[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadSuccess, setUploadSuccess] = useState<{ message: string; publicHref?: string } | null>(null);
   const [uploadingFromDevice, setUploadingFromDevice] = useState(false);
   const [newName, setNewName] = useState("");
   const [newAlt, setNewAlt] = useState("");
@@ -210,6 +211,7 @@ export default function AdminMediaPage() {
         });
       }
 
+      const savedFolder = newFolder;
       setShowUploadModal(false);
       setUploadProgress(0);
       setNewName("");
@@ -217,6 +219,11 @@ export default function AdminMediaPage() {
       setExtraUploadedUrls([]);
       setNewAlt("");
       setNewSku("");
+      setActiveFolder(savedFolder);
+      setUploadSuccess({
+        message: `Archivo guardado en la carpeta "${savedFolder}".`,
+        publicHref: savedFolder === "Mujer" ? "/mujer" : undefined,
+      });
       fetchMedia();
     } catch {
       setUploadError("Error al guardar en la biblioteca multimedia.");
@@ -258,6 +265,40 @@ export default function AdminMediaPage() {
           <span>Subir Nuevo Archivo</span>
         </button>
       </div>
+
+      {/* Upload Success Banner */}
+      {uploadSuccess && (
+        <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-sm flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-900">
+          <div className="flex items-center gap-2 font-bold">
+            <Check className="w-4 h-4 text-emerald-600" />
+            <span>{uploadSuccess.message}</span>
+            {uploadSuccess.publicHref && (
+              <span className="font-normal text-emerald-800">
+                Ya está visible en la galería pública de <strong>{uploadSuccess.publicHref}</strong>.
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            {uploadSuccess.publicHref && (
+              <a
+                href={uploadSuccess.publicHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1 bg-[#5E1C23] hover:bg-[#47151a] text-white font-bold uppercase text-[10px] tracking-wider rounded-sm"
+              >
+                Ver en {uploadSuccess.publicHref} →
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setUploadSuccess(null)}
+              className="text-emerald-700 hover:text-emerald-950"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Virtual Folders Tabs */}
       <div className="flex gap-2 overflow-x-auto pb-2 border-b border-[#B1C7D4]/40">

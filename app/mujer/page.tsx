@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft, ArrowRight, Sparkles, Check, Bell, ShieldCheck, Compass, Gem } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
+import { MediaItem } from "@/lib/types";
 
 const CHAPTERS = [
   {
@@ -111,6 +112,23 @@ export default function MujerPage() {
   const [email, setEmail] = useState("");
   const [sizePreference, setSizePreference] = useState("24.5");
   const [registered, setRegistered] = useState(false);
+  const [galleryItems, setGalleryItems] = useState<MediaItem[]>([]);
+
+  useEffect(() => {
+    fetch("/api/media?folder=Mujer", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.success && Array.isArray(data.items)) {
+          // Exclude default static chapter images so newly uploaded photos stand out cleanly
+          const staticUrls = new Set(CHAPTERS.map((c) => c.image));
+          const customItems = data.items.filter(
+            (m: MediaItem) => m.url && !staticUrls.has(m.url)
+          );
+          setGalleryItems(customItems);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
@@ -192,6 +210,56 @@ export default function MujerPage() {
           Concebida a partir de pieles genuinas seleccionadas por su grano natural, hormas calibradas al milímetro y construcción tradicional pensada para durar décadas.
         </p>
       </section>
+
+      {/* Dynamic Editorial Gallery from Admin Biblioteca Multimedia (Folder: Mujer) */}
+      {galleryItems.length > 0 && (
+        <section className="mb-24">
+          <div className="text-center max-w-2xl mx-auto mb-12">
+            <span className="text-[11px] font-[SpaceGrotesk] uppercase tracking-[0.2em] text-[#5E1C23] font-bold block mb-2">
+              NUEVAS TOMAS · GALERÍA OFICIAL
+            </span>
+            <h2 className="font-archivo text-3xl sm:text-4xl text-[#605246] uppercase tracking-tight">
+              EDITORIAL BRAVÍO MUJER
+            </h2>
+            <div className="w-12 h-0.5 bg-[#5E1C23] mx-auto mt-4" />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {galleryItems.map((item) => (
+              <div
+                key={item.id}
+                className="group bg-white border border-[#B1C7D4]/60 overflow-hidden shadow-sm hover:shadow-md transition-shadow"
+              >
+                <div className="relative aspect-[4/5] bg-[#F8FAFB] overflow-hidden">
+                  {item.fileType === "mp4" ? (
+                    <video
+                      src={item.url}
+                      controls
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={item.url}
+                      alt={item.altText || item.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                  )}
+                </div>
+                <div className="p-4 border-t border-[#B1C7D4]/40">
+                  <h3 className="font-archivo text-sm uppercase text-[#605246]">
+                    {item.name}
+                  </h3>
+                  {item.altText && item.altText !== item.name && (
+                    <p className="text-xs font-[SpaceGrotesk] text-[#849AAD] mt-1">
+                      {item.altText}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 5 Narrative Territories */}
       <div id="territorios" className="space-y-28 mb-28">
