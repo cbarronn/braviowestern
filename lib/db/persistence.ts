@@ -1,11 +1,11 @@
 import fs from "fs";
 import fsp from "fs/promises";
 import path from "path";
-import { put, list } from "@vercel/blob";
+import { put, list, del } from "@vercel/blob";
 
 const PROJECT_STATE_PATH = path.join(process.cwd(), ".data", "bravio-state.json");
 const TMP_STATE_PATH = path.join("/tmp", "bravio-state.json");
-const BLOB_STATE_KEY = "state/bravio-db.json";
+const BLOB_STATE_PREFIX = "state/bravio-db-";
 
 export interface PersistedDbSnapshot {
   version: number;
@@ -46,14 +46,27 @@ export function loadLocalSnapshotSync(): PersistedDbSnapshot | null {
 export async function loadCloudSnapshot(): Promise<PersistedDbSnapshot | null> {
   if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
   try {
-    const { blobs } = await list({ prefix: BLOB_STATE_KEY, limit: 5 });
-    const match = blobs.find((b) => b.pathname === BLOB_STATE_KEY) || blobs[0];
-    if (!match?.url) return null;
+    const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20 });
+    if (!blobs || blobs.length === 0) {
+      // Fallback to legacy single key if present
+      const legacy = await list({ prefix: "state/bravio-db.json", limit: 1 });
+      const legacyBlob = legacy.blobs?.[0];
+      if (!legacyBlob?.url) return null;
+      const res = await fetch(`${legacyBlob.url}?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return null;
+      return (await res.json()) as PersistedDbSnapshot;
+    }
 
-    const res = await fetch(`${match.url}?t=${Date.now()}`, { cache: "no-store" });
+    // Pick newest snapshot by uploadedAt / pathname
+    const sorted = [...blobs].sort((a, b) =>
+      new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
+    );
+    const latest = sorted[0];
+    if (!latest?.url) return null;
+
+    const res = await fetch(`${latest.url}?t=${Date.now()}`, { cache: "no-store" });
     if (!res.ok) return null;
-    const parsed = await res.json();
-    return parsed as PersistedDbSnapshot;
+    return (await res.json()) as PersistedDbSnapshot;
   } catch (err) {
     console.error("Cloud state hydrate error:", err);
     return null;
@@ -63,14 +76,28 @@ export async function loadCloudSnapshot(): Promise<PersistedDbSnapshot | null> {
 export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<void> {
   const payload = JSON.stringify(snapshot);
 
-  // 1. Production cloud persistence via Vercel Blob (when configured)
+  // 1. Production cloud persistence via Vercel Blob (cache-proof timestamped snapshot)
   if (process.env.BLOB_READ_WRITE_TOKEN) {
     try {
-      await put(BLOB_STATE_KEY, payload, {
+      const key = `${BLOB_STATE_PREFIX}${Date.now()}.json`;
+      await put(key, payload, {
         access: "public",
         addRandomSuffix: false,
+        cacheControlMaxAge: 0,
         contentType: "application/json",
       });
+
+      // Prune old snapshots (keep 2 newest) asynchronously without blocking if it fails
+      try {
+        const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20 });
+        if (blobs.length > 2) {
+          const sorted = [...blobs].sort(
+            (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
+          );
+          const toDelete = sorted.slice(2).map((b) => b.url);
+          if (toDelete.length > 0) await del(toDelete);
+        }
+      } catch {}
       return;
     } catch (err) {
       console.error("Vercel Blob persist error:", err);
@@ -86,7 +113,7 @@ export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<vo
     // Read-only filesystem in Vercel serverless -> fall back to /tmp
   }
 
-  // 3. Serverless /tmp fallback (persists across warm invocations in same container)
+  // 3. Serverless /tmp fallback
   try {
     await fsp.writeFile(TMP_STATE_PATH, payload, "utf-8");
   } catch {
