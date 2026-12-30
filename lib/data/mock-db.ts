@@ -2975,18 +2975,40 @@ class MockDatabase {
     }
   }
 
-  async refreshFromStorage(): Promise<void> {
-    if (getBlobToken()) {
-      const cloud = await loadCloudSnapshot();
-      if (cloud) {
-        this.applySnapshot(cloud);
-        return;
+  private lastRefreshAt = 0;
+  private refreshInFlight: Promise<void> | null = null;
+
+  async refreshFromStorage(force = false): Promise<void> {
+    const now = Date.now();
+    // 4-second in-memory TTL + in-flight deduplication prevents hammering Vercel Blob on parallel requests
+    if (!force && this.lastRefreshAt > 0 && now - this.lastRefreshAt < 4000) {
+      return;
+    }
+    if (this.refreshInFlight) {
+      return this.refreshInFlight;
+    }
+
+    this.refreshInFlight = (async () => {
+      try {
+        if (getBlobToken()) {
+          const cloud = await loadCloudSnapshot();
+          if (cloud) {
+            this.applySnapshot(cloud);
+            this.lastRefreshAt = Date.now();
+            return;
+          }
+        }
+        const local = loadLocalSnapshotSync();
+        if (local) {
+          this.applySnapshot(local);
+        }
+        this.lastRefreshAt = Date.now();
+      } finally {
+        this.refreshInFlight = null;
       }
-    }
-    const local = loadLocalSnapshotSync();
-    if (local) {
-      this.applySnapshot(local);
-    }
+    })();
+
+    return this.refreshInFlight;
   }
 
   private mergeAppendOnlyFromCloud(snap: PersistedDbSnapshot) {

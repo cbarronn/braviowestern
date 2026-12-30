@@ -25,7 +25,14 @@ export async function GET(req: NextRequest) {
 
     // For storefront listings, return only active products
     const activeProducts = allProducts.filter((p) => p.status === "active");
-    return NextResponse.json({ success: true, products: activeProducts });
+    return NextResponse.json(
+      { success: true, products: activeProducts },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
+        },
+      }
+    );
   } catch (error) {
     return NextResponse.json(
       { error: "Error al consultar productos." },

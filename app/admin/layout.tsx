@@ -107,6 +107,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
     let cancelled = false;
     const sendHeartbeat = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         const res = await fetch("/api/admin/presence", {
           method: "POST",
@@ -125,7 +126,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
 
     sendHeartbeat();
-    const timer = setInterval(sendHeartbeat, 20_000);
+    const timer = setInterval(sendHeartbeat, 45_000);
 
     const handlePageHide = () => {
       try {
@@ -346,7 +347,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
                   <div className="px-4 py-2.5 bg-[#F8FAFB] border-t border-[#B1C7D4]/50 flex items-center justify-between">
                     <span className="text-[10px] text-[#849AAD]">
-                      Actualización automática cada 20s
+                      Actualización automática cada 45s
                     </span>
                     <Link
                       href="/admin/users"

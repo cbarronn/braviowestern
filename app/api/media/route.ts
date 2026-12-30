@@ -13,7 +13,14 @@ export async function GET(req: NextRequest) {
       .getMedia(folder || undefined)
       .filter((m) => m.status === "published");
 
-    return NextResponse.json({ success: true, items });
+    return NextResponse.json(
+      { success: true, items },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
+        },
+      }
+    );
   } catch (err: any) {
     return NextResponse.json(
       { success: false, items: [], error: err.message },
