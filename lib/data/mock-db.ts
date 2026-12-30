@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import {
+  getBlobToken,
   loadLocalSnapshotSync,
   loadCloudSnapshot,
   persistSnapshot,
@@ -1976,7 +1977,7 @@ class MockDatabase {
           pageViews,
           avgDuration,
           bounceRate: `${bounceRateNum.toFixed(1)}%`,
-          storageMode: process.env.BLOB_READ_WRITE_TOKEN ? "vercel_blob" : "container_local",
+          storageMode: getBlobToken() ? "vercel_blob" : "container_local",
           deviceDistribution: [
             { device: "Móvil (Smartphones)", percentage: pct(devCounts.mobile) },
             { device: "Computadora de Escritorio", percentage: pct(devCounts.desktop) },
@@ -2142,7 +2143,7 @@ class MockDatabase {
     if (local) {
       this.applySnapshot(local);
     }
-    if (process.env.BLOB_READ_WRITE_TOKEN) {
+    if (getBlobToken()) {
       this.hydrateFromCloud().catch(() => {});
     }
   }
@@ -2170,7 +2171,7 @@ class MockDatabase {
   }
 
   async hydrateFromCloud(): Promise<void> {
-    if (this.hydratedFromCloud || !process.env.BLOB_READ_WRITE_TOKEN) return;
+    if (this.hydratedFromCloud || !getBlobToken()) return;
     this.hydratedFromCloud = true;
     const cloud = await loadCloudSnapshot();
     if (cloud) {
@@ -2179,7 +2180,7 @@ class MockDatabase {
   }
 
   async refreshFromStorage(): Promise<void> {
-    if (process.env.BLOB_READ_WRITE_TOKEN) {
+    if (getBlobToken()) {
       const cloud = await loadCloudSnapshot();
       if (cloud) {
         this.applySnapshot(cloud);

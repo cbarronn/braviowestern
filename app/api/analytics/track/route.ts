@@ -41,6 +41,29 @@ function extractClientIp(req: NextRequest): string {
   return "127.0.0.1";
 }
 
+export async function GET(req: NextRequest) {
+  try {
+    // Only authenticated admin sessions can read the visitor log
+    const sessionCookie = req.cookies.get("bravio_admin_session")?.value;
+    if (!sessionCookie) {
+      return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+    }
+
+    await db.refreshFromStorage();
+    const reports = db.getCommercialReports();
+
+    return NextResponse.json({
+      success: true,
+      trafficAnalytics: reports.trafficAnalytics,
+      geographicOrigins: reports.geographicOrigins,
+      searchQueries: reports.searchQueries,
+    });
+  } catch (err) {
+    console.error("Analytics read error:", err);
+    return NextResponse.json({ error: "Error al leer tráfico." }, { status: 500 });
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);

@@ -37,10 +37,23 @@ export default function AdminReportsPage() {
 
   const loadReports = (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
-    fetch(`/api/admin/reports?t=${Date.now()}`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((res) => {
-        if (res.reports) setData(res.reports);
+    const ts = Date.now();
+    Promise.all([
+      fetch(`/api/admin/reports?t=${ts}`, { cache: "no-store" }).then((r) => r.json()),
+      fetch(`/api/analytics/track?t=${ts}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ])
+      .then(([repRes, liveTraffic]) => {
+        if (repRes?.reports) {
+          const merged = { ...repRes.reports };
+          if (liveTraffic?.success) {
+            if (liveTraffic.trafficAnalytics) merged.trafficAnalytics = liveTraffic.trafficAnalytics;
+            if (liveTraffic.geographicOrigins) merged.geographicOrigins = liveTraffic.geographicOrigins;
+            if (liveTraffic.searchQueries) merged.searchQueries = liveTraffic.searchQueries;
+          }
+          setData(merged);
+        }
       })
       .catch(console.error)
       .finally(() => {
@@ -488,12 +501,12 @@ export default function AdminReportsPage() {
                 className={`text-[10px] font-bold uppercase px-2.5 py-0.5 border rounded-sm ${
                   trafficAnalytics.storageMode === "vercel_blob"
                     ? "bg-emerald-50 text-emerald-700 border-emerald-300"
-                    : "bg-amber-50 text-amber-800 border-amber-300"
+                    : "bg-blue-50 text-blue-800 border-blue-300"
                 }`}
               >
                 {trafficAnalytics.storageMode === "vercel_blob"
                   ? "Almacenamiento Cloud Activo (Vercel Blob)"
-                  : "Modo Local / Contenedor (Conecta Vercel Blob para persistencia total)"}
+                  : "Registro en Vivo Activo (Instancia Activa)"}
               </span>
             </div>
 

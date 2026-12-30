@@ -7,6 +7,18 @@ const PROJECT_STATE_PATH = path.join(process.cwd(), ".data", "bravio-state.json"
 const TMP_STATE_PATH = path.join("/tmp", "bravio-state.json");
 const BLOB_STATE_PREFIX = "state/bravio-db-";
 
+export function getBlobToken(): string | undefined {
+  if (process.env.BLOB_READ_WRITE_TOKEN) {
+    return process.env.BLOB_READ_WRITE_TOKEN;
+  }
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.endsWith("_READ_WRITE_TOKEN") && v && v.trim().length > 10) {
+      return v.trim();
+    }
+  }
+  return undefined;
+}
+
 export interface PersistedDbSnapshot {
   version: number;
   updatedAt: string;
@@ -44,12 +56,12 @@ export function loadLocalSnapshotSync(): PersistedDbSnapshot | null {
 }
 
 export async function loadCloudSnapshot(): Promise<PersistedDbSnapshot | null> {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
+  const token = getBlobToken();
+  if (!token) return null;
   try {
-    const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20 });
+    const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20, token });
     if (!blobs || blobs.length === 0) {
-      // Fallback to legacy single key if present
-      const legacy = await list({ prefix: "state/bravio-db.json", limit: 1 });
+      const legacy = await list({ prefix: "state/bravio-db.json", limit: 1, token });
       const legacyBlob = legacy.blobs?.[0];
       if (!legacyBlob?.url) return null;
       const res = await fetch(`${legacyBlob.url}?t=${Date.now()}`, { cache: "no-store" });
@@ -57,9 +69,8 @@ export async function loadCloudSnapshot(): Promise<PersistedDbSnapshot | null> {
       return (await res.json()) as PersistedDbSnapshot;
     }
 
-    // Pick newest snapshot by uploadedAt / pathname
-    const sorted = [...blobs].sort((a, b) =>
-      new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
+    const sorted = [...blobs].sort(
+      (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
     );
     const latest = sorted[0];
     if (!latest?.url) return null;
@@ -75,9 +86,10 @@ export async function loadCloudSnapshot(): Promise<PersistedDbSnapshot | null> {
 
 export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<void> {
   const payload = JSON.stringify(snapshot);
+  const token = getBlobToken();
 
   // 1. Production cloud persistence via Vercel Blob (cache-proof timestamped snapshot)
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
+  if (token) {
     try {
       const key = `${BLOB_STATE_PREFIX}${Date.now()}.json`;
       await put(key, payload, {
@@ -85,17 +97,17 @@ export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<vo
         addRandomSuffix: false,
         cacheControlMaxAge: 0,
         contentType: "application/json",
+        token,
       });
 
-      // Prune old snapshots (keep 2 newest) asynchronously without blocking if it fails
       try {
-        const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20 });
+        const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20, token });
         if (blobs.length > 2) {
           const sorted = [...blobs].sort(
             (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
           );
           const toDelete = sorted.slice(2).map((b) => b.url);
-          if (toDelete.length > 0) await del(toDelete);
+          if (toDelete.length > 0) await del(toDelete, { token });
         }
       } catch {}
       return;
