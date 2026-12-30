@@ -217,7 +217,7 @@ const INITIAL_COLLECTIONS: CollectionItem[] = [
     slug: "sinaloa",
     name: "Colección Sinaloa",
     tagline: "El Renacimiento de la Silueta Western Tradicional",
-    description: "Inspirada en el carácter indomable del noroeste mexicano. Confeccionada con pieles seleccionadas de res, gamuza aperlada y grabados exóticos de avestruz, caimán y pitón sobre una construcción artesanal Goodyear Welt garantizada de por vida.",
+    description: "Inspirada en el carácter indomable del noroeste mexicano. Confeccionada con pieles seleccionadas de res, gamuza aperlada y pieles exóticas de avestruz, caimán y pitón sobre una construcción artesanal Goodyear Welt garantizada de por vida.",
     coverImage: "/products/catalogo/bw-sin-ga-are/BW-SIN-GA-ARE.jpg",
     gallery: [
       { id: "g-1", url: "/products/catalogo/bw-sin-ga-are/BW-SIN-GA-ARE.jpg", alt: "Gamuza Arena", order: 1, isCover: true, status: "published" },

@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/data/mock-db";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
   try {
+    await db.refreshFromStorage();
     const { searchParams } = new URL(req.url);
     const slug = searchParams.get("slug");
     const gender = searchParams.get("gender") || undefined;

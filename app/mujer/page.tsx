@@ -102,7 +102,7 @@ const UPCOMING_MODELS = [
     leather: "Exótico Pitón Marfil",
     price: 3999,
     slug: "bota-guanajuato-dama-piton-marfil",
-    highlight: "Grabado exótico de alta gama con costura Goodyear Welt 360° artesanal.",
+    highlight: "Piel exótica de alta gama con costura Goodyear Welt 360° artesanal.",
     image: "/products/catalogo/bw-sin-pit-bla/BW-SIN-PIT-BLA.jpg",
     status: "Preventa Oficial",
   },

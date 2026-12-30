@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/data/mock-db";
 import { Product } from "@/lib/types";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const { searchParams } = new URL(req.url);
     const query = searchParams.get("query") || undefined;
     const category = searchParams.get("category") || undefined;
@@ -17,6 +20,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const body = await req.json();
 
     if (!body.sku || !body.name || body.price === undefined || Number.isNaN(Number(body.price))) {
@@ -103,6 +107,7 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    await db.flushPersist();
     return NextResponse.json({ success: true, product: created }, { status: 201 });
   } catch (error: any) {
     return NextResponse.json(
@@ -114,6 +119,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const body = await req.json();
     const { id, ...updates } = body;
     if (!id) {
@@ -129,6 +135,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Producto no encontrado." }, { status: 404 });
     }
 
+    await db.flushPersist();
     return NextResponse.json({ success: true, product: updated });
   } catch (error: any) {
     return NextResponse.json(
@@ -140,6 +147,7 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    await db.refreshFromStorage(true);
     const { searchParams } = new URL(req.url);
     let id = searchParams.get("id");
     let ids: string[] | undefined;
@@ -155,6 +163,7 @@ export async function DELETE(req: NextRequest) {
       for (const itemId of ids) {
         if (db.deleteProduct(itemId)) deletedCount += 1;
       }
+      await db.flushPersist();
       return NextResponse.json({
         success: true,
         deletedCount,
@@ -171,6 +180,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Producto no encontrado." }, { status: 404 });
     }
 
+    await db.flushPersist();
     return NextResponse.json({ success: true, message: "Producto eliminado del catálogo." });
   } catch (error: any) {
     return NextResponse.json(
