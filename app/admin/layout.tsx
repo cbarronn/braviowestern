@@ -35,6 +35,7 @@ import {
   Factory,
   RefreshCw,
   QrCode,
+  BookOpen,
 } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
 
@@ -242,6 +243,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </span>
             </div>
           )}
+
+          <a
+            href="/api/admin/manual"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-center gap-2 w-full py-2 px-3 bg-[#FAF5F5] hover:bg-[#5E1C23] hover:text-white border border-[#5E1C23]/40 text-xs text-[#5E1C23] font-bold rounded transition-colors"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Manual del Sistema (PDF)</span>
+          </a>
 
           <Link
             href="/"
