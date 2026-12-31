@@ -60,7 +60,6 @@ export default function AdminProductsPage() {
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [leatherFilter, setLeatherFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "draft" | "out_of_stock">("all");
-  const [showAllProducts, setShowAllProducts] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -605,13 +604,10 @@ export default function AdminProductsPage() {
   const PRODUCTS_PAGE_SIZE = 10;
   const totalProductPages = Math.max(1, Math.ceil(filtered.length / PRODUCTS_PAGE_SIZE));
   const safeProductPage = Math.min(currentPage, totalProductPages);
-  const visibleProducts =
-    hasCatalogFilter || showAllProducts
-      ? filtered.slice(
-          (safeProductPage - 1) * PRODUCTS_PAGE_SIZE,
-          safeProductPage * PRODUCTS_PAGE_SIZE
-        )
-      : [];
+  const visibleProducts = filtered.slice(
+    (safeProductPage - 1) * PRODUCTS_PAGE_SIZE,
+    safeProductPage * PRODUCTS_PAGE_SIZE
+  );
 
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((p) => selectedIds.includes(p.id));
@@ -785,19 +781,6 @@ export default function AdminProductsPage() {
               </option>
             ))}
           </select>
-
-          {!hasCatalogFilter && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowAllProducts((v) => !v);
-                setCurrentPage(1);
-              }}
-              className="px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider border border-[#5E1C23] text-[#5E1C23] hover:bg-[#FAF5F5] transition-colors"
-            >
-              {showAllProducts ? "Ocultar lista" : `Ver catálogo (${products.length})`}
-            </button>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -846,11 +829,9 @@ export default function AdminProductsPage() {
             ))}
           </div>
 
-          {(hasCatalogFilter || showAllProducts) && (
-            <span className="text-[11px] text-[#849AAD] font-mono">
-              Mostrando {visibleProducts.length} de {filtered.length} modelos · Pág. {safeProductPage}/{totalProductPages}
-            </span>
-          )}
+          <span className="text-[11px] text-[#849AAD] font-mono">
+            Mostrando {visibleProducts.length} de {filtered.length} modelos · Pág. {safeProductPage}/{totalProductPages}
+          </span>
         </div>
       </div>
 
@@ -880,9 +861,7 @@ export default function AdminProductsPage() {
             {visibleProducts.length === 0 ? (
               <tr>
                 <td colSpan={7} className="p-10 text-center text-xs text-[#849AAD]">
-                  {hasCatalogFilter
-                    ? "No se encontraron modelos con los filtros actuales."
-                    : `Teclea el nombre, SKU, piel o color arriba — o selecciona un filtro — para localizar modelos al instante (${products.length} modelos en catálogo).`}
+                  No se encontraron modelos con los filtros actuales.
                 </td>
               </tr>
             ) : (
@@ -1019,7 +998,7 @@ export default function AdminProductsPage() {
         </table>
       </div>
 
-      {(hasCatalogFilter || showAllProducts) && totalProductPages > 1 && (
+      {totalProductPages > 1 && (
         <div className="flex items-center justify-between text-xs bg-white border border-[#B1C7D4]/60 px-4 py-2.5 rounded">
           <span className="text-[#849AAD] font-mono">
             Mostrando {visibleProducts.length} de {filtered.length} modelos · Página {safeProductPage} de {totalProductPages}

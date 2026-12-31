@@ -99,7 +99,6 @@ export default function AdminInventoryPage() {
   const [query, setQuery] = useState("");
   const [leatherFilter, setLeatherFilter] = useState<string>("all");
   const [stockFilter, setStockFilter] = useState<"all" | "in_stock" | "low" | "out">("all");
-  const [showAllMatrix, setShowAllMatrix] = useState(false);
   const [matrixPage, setMatrixPage] = useState(1);
   const [kardexTypeFilter, setKardexTypeFilter] = useState<string>("all");
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -290,13 +289,10 @@ export default function AdminInventoryPage() {
   const MATRIX_PAGE_SIZE = 10;
   const totalMatrixPages = Math.max(1, Math.ceil(filteredInventory.length / MATRIX_PAGE_SIZE));
   const safeMatrixPage = Math.min(matrixPage, totalMatrixPages);
-  const visibleInventory =
-    hasMatrixFilter || showAllMatrix
-      ? filteredInventory.slice(
-          (safeMatrixPage - 1) * MATRIX_PAGE_SIZE,
-          safeMatrixPage * MATRIX_PAGE_SIZE
-        )
-      : [];
+  const visibleInventory = filteredInventory.slice(
+    (safeMatrixPage - 1) * MATRIX_PAGE_SIZE,
+    safeMatrixPage * MATRIX_PAGE_SIZE
+  );
 
   const pickerProducts = inventory.map((i) => ({
     sku: i.sku,
@@ -478,18 +474,9 @@ export default function AdminInventoryPage() {
             </div>
 
             <div className="flex items-center gap-3 text-[11px]">
-              {!hasMatrixFilter && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAllMatrix((v) => !v);
-                    setMatrixPage(1);
-                  }}
-                  className="px-3 py-1.5 text-[11px] font-bold uppercase border border-[#5E1C23] text-[#5E1C23] hover:bg-[#FAF5F5] rounded-sm"
-                >
-                  {showAllMatrix ? "Ocultar lista" : `Ver todos (${inventory.length})`}
-                </button>
-              )}
+              <span className="text-[#849AAD] font-mono">
+                {filteredInventory.length} modelos
+              </span>
               <span className="flex items-center gap-1 text-[#849AAD] font-bold">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" /> Disp.
                 <span className="w-2 h-2 rounded-full bg-amber-500 ml-1.5" /> &lt;3
@@ -516,9 +503,7 @@ export default function AdminInventoryPage() {
                 {visibleInventory.length === 0 ? (
                   <tr>
                     <td colSpan={columns.length + 3} className="p-8 text-center text-xs text-[#849AAD]">
-                      {hasMatrixFilter
-                        ? "No se encontraron modelos con ese criterio de búsqueda."
-                        : `Teclea un modelo, SKU o piel en el buscador superior — o elige un filtro — para consultar sus tallas (${inventory.length} modelos en inventario).`}
+                      No se encontraron modelos con ese criterio de búsqueda.
                     </td>
                   </tr>
                 ) : visibleInventory.map((item) => (
@@ -594,7 +579,7 @@ export default function AdminInventoryPage() {
             </table>
           </div>
 
-          {(hasMatrixFilter || showAllMatrix) && totalMatrixPages > 1 && (
+          {totalMatrixPages > 1 && (
             <div className="flex items-center justify-between text-xs bg-white border border-[#B1C7D4]/60 px-4 py-2.5 rounded">
               <span className="text-[#849AAD] font-mono">
                 Mostrando {visibleInventory.length} de {filteredInventory.length} modelos · Página {safeMatrixPage} de {totalMatrixPages}

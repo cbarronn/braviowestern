@@ -67,10 +67,9 @@ export default function AdminProductionPage() {
   const [notes, setNotes] = useState("");
   const [sizeQuantities, setSizeQuantities] = useState<Record<string, number>>({});
 
-  // Costing search & filter (search-first, don't dump all models)
+  // Costing search & filter
   const [costingQuery, setCostingQuery] = useState("");
   const [costingLeather, setCostingLeather] = useState("all");
-  const [showAllCosting, setShowAllCosting] = useState(false);
 
   // Costing inline edits
   const [editingSku, setEditingSku] = useState<string | null>(null);
@@ -394,14 +393,13 @@ export default function AdminProductionPage() {
         /* TAB 2: COSTING & MARGIN */
         (() => {
           const leatherTypes = Array.from(new Set(costing.map((c) => c.leatherType).filter(Boolean))).sort();
-          const hasFilter = costingQuery.trim().length > 0 || costingLeather !== "all";
           const filteredCosting = costing.filter((c) => {
             const q = costingQuery.trim().toLowerCase();
             const matchQ = !q || c.name.toLowerCase().includes(q) || c.sku.toLowerCase().includes(q) || (c.leatherType || "").toLowerCase().includes(q);
             const matchL = costingLeather === "all" || c.leatherType === costingLeather;
             return matchQ && matchL;
           });
-          const visibleCosting = hasFilter || showAllCosting ? filteredCosting : [];
+          const visibleCosting = filteredCosting;
 
           return (
         <div className="space-y-3">
@@ -426,15 +424,9 @@ export default function AdminProductionPage() {
                 <option key={l} value={l}>{l}</option>
               ))}
             </select>
-            {!hasFilter && (
-              <button
-                type="button"
-                onClick={() => setShowAllCosting((v) => !v)}
-                className="px-3 py-2 text-[11px] font-bold uppercase border border-[#B1C7D4] bg-white hover:bg-[#F4F7F9] text-[#605246] rounded-sm"
-              >
-                {showAllCosting ? "Ocultar lista" : `Ver todos (${costing.length})`}
-              </button>
-            )}
+            <span className="text-[11px] font-mono text-[#849AAD]">
+              {visibleCosting.length} modelos
+            </span>
           </div>
 
           <div className="bg-white border border-[#B1C7D4]/60 rounded-sm overflow-x-auto shadow-xs">
@@ -456,9 +448,7 @@ export default function AdminProductionPage() {
               {visibleCosting.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="p-8 text-center text-xs text-[#849AAD]">
-                    {hasFilter
-                      ? "Sin modelos que coincidan con tu búsqueda."
-                      : `Teclea el nombre, SKU o tipo de piel arriba para consultar su costeo (${costing.length} modelos disponibles).`}
+                    Sin modelos que coincidan con tu búsqueda.
                   </td>
                 </tr>
               ) : visibleCosting.map((c) => {
