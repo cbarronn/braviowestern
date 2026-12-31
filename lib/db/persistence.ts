@@ -7,6 +7,7 @@ const PROJECT_STATE_PATH = path.join(process.cwd(), ".data", "bravio-state.json"
 const TMP_STATE_PATH = path.join("/tmp", "bravio-state.json");
 const BLOB_STATE_PREFIX = "state/bravio-db-";
 const BLOB_PRESENCE_KEY = "state/bravio-presence.json";
+const BLOB_USERS_KEY = "state/bravio-users.json";
 
 export interface StorageStatus {
   hasBlobToken: boolean;
@@ -257,5 +258,48 @@ export async function persistPresenceCloud(entries: any[]): Promise<void> {
     });
   } catch {
     // ignore presence write error
+  }
+}
+
+export interface PersistedUsersState {
+  adminUsers: any[];
+  userPasswords: [string, string][];
+  updatedAt: string;
+}
+
+export async function loadUsersCloud(): Promise<PersistedUsersState | null> {
+  if (!isBlobConfigured()) return null;
+  const auth = getBlobAuthOptions();
+  try {
+    const { blobs } = await list({ prefix: BLOB_USERS_KEY, limit: 1, ...auth });
+    const latest = blobs?.[0];
+    if (!latest?.url) return null;
+    const res = await fetch(`${latest.url}?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const parsed = await res.json();
+    if (parsed && Array.isArray(parsed.adminUsers)) {
+      return parsed as PersistedUsersState;
+    }
+    return null;
+  } catch (err) {
+    console.error("loadUsersCloud error:", err);
+    return null;
+  }
+}
+
+export async function persistUsersCloud(state: PersistedUsersState): Promise<void> {
+  if (!isBlobConfigured()) return;
+  const auth = getBlobAuthOptions();
+  try {
+    await put(BLOB_USERS_KEY, JSON.stringify(state), {
+      access: "public",
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      cacheControlMaxAge: 0,
+      contentType: "application/json",
+      ...auth,
+    });
+  } catch (err) {
+    console.error("persistUsersCloud error:", err);
   }
 }

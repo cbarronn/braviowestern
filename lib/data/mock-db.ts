@@ -4,6 +4,8 @@ import {
   loadLocalSnapshotSync,
   loadCloudSnapshot,
   persistSnapshot,
+  loadUsersCloud,
+  persistUsersCloud,
   PersistedDbSnapshot,
 } from "@/lib/db/persistence";
 import { 
@@ -3061,6 +3063,30 @@ class MockDatabase {
       }
       this.adminPresence = Array.from(presMap.values()).slice(0, 50);
     }
+  }
+
+  async refreshUsersFromCloud(): Promise<void> {
+    const cloudUsers = await loadUsersCloud();
+    if (cloudUsers) {
+      if (Array.isArray(cloudUsers.adminUsers) && cloudUsers.adminUsers.length > 0) {
+        this.adminUsers = cloudUsers.adminUsers;
+      }
+      if (Array.isArray(cloudUsers.userPasswords) && cloudUsers.userPasswords.length > 0) {
+        this.userPasswords = new Map(cloudUsers.userPasswords);
+      }
+      return;
+    }
+    // Fallback to main snapshot if dedicated users file hasn't been created yet
+    await this.refreshFromStorage(true);
+  }
+
+  async flushUsersPersist(): Promise<void> {
+    await persistUsersCloud({
+      adminUsers: this.adminUsers,
+      userPasswords: Array.from(this.userPasswords.entries()),
+      updatedAt: new Date().toISOString(),
+    });
+    await this.flushPersist();
   }
 
   async flushPersist(): Promise<void> {

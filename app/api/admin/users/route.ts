@@ -97,7 +97,7 @@ async function sendPasswordEmail(
 
 export async function GET() {
   try {
-    await db.refreshFromStorage();
+    await db.refreshUsersFromCloud();
     const users = db.getAdminUsers().map((u) => ({
       ...u,
       hasCustomPassword: db.hasCustomPassword(u.id),
@@ -110,7 +110,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await db.refreshFromStorage();
+    await db.refreshUsersFromCloud();
     const body = await req.json();
     const { name, email, role, isActive, password, sendWelcomeEmail } = body;
 
@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
       isActive: isActive ?? true,
       password: initialPassword,
     });
-    await db.flushPersist();
+    await db.flushUsersPersist();
 
     let emailSent = false;
     if (sendWelcomeEmail) {
@@ -166,7 +166,7 @@ export async function POST(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    await db.refreshFromStorage();
+    await db.refreshUsersFromCloud();
     const body = await req.json();
     const { id, name, email, role, isActive, password, sendEmailNotification } = body;
 
@@ -193,7 +193,7 @@ export async function PUT(req: NextRequest) {
     if (!updated) {
       return NextResponse.json({ error: "Usuario no encontrado." }, { status: 404 });
     }
-    await db.flushPersist();
+    await db.flushUsersPersist();
 
     let emailSent = false;
     if (cleanPassword && sendEmailNotification) {
@@ -215,7 +215,7 @@ export async function PUT(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    await db.refreshFromStorage();
+    await db.refreshUsersFromCloud();
     const body = await req.json();
     const {
       id,
@@ -252,7 +252,7 @@ export async function PATCH(req: NextRequest) {
       if (!updated) {
         return NextResponse.json({ error: "Usuario no encontrado." }, { status: 404 });
       }
-      await db.flushPersist();
+      await db.flushUsersPersist();
 
       let emailSent = false;
       if (sendEmailNotification) {
@@ -273,19 +273,19 @@ export async function PATCH(req: NextRequest) {
 
     if (role !== undefined && !toggleStatus && name === undefined && email === undefined) {
       const updated = db.updateUserRole(id, role);
-      await db.flushPersist();
+      await db.flushUsersPersist();
       return NextResponse.json({ success: true, user: updated });
     }
 
     if (toggleStatus) {
       const updated = db.toggleUserStatus(id);
-      await db.flushPersist();
+      await db.flushUsersPersist();
       return NextResponse.json({ success: true, user: updated });
     }
 
     // Generic update
     const updated = db.updateAdminUser(id, { name, email, role, isActive });
-    await db.flushPersist();
+    await db.flushUsersPersist();
     return NextResponse.json({ success: true, user: updated });
   } catch (error: any) {
     return NextResponse.json({ error: error.message || "Error al actualizar usuario." }, { status: 400 });
@@ -294,7 +294,7 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    await db.refreshFromStorage();
+    await db.refreshUsersFromCloud();
     const { searchParams } = new URL(req.url);
     let id = searchParams.get("id");
 
@@ -308,7 +308,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     db.deleteAdminUser(id);
-    await db.flushPersist();
+    await db.flushUsersPersist();
     return NextResponse.json({ success: true, message: "Usuario eliminado correctamente." });
   } catch (error: any) {
     return NextResponse.json(
