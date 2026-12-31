@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Product } from "@/lib/types";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
+import ModelSearchPicker from "@/components/admin/ModelSearchPicker";
 
 interface LabelItem {
   sku: string;
@@ -45,6 +46,13 @@ export default function AdminLabelsDigestPage() {
   };
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("tab") === "digest") {
+        setTab("digest");
+      }
+    }
+
     fetch("/api/admin/products", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
@@ -186,24 +194,16 @@ export default function AdminLabelsDigestPage() {
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs items-end">
               <div className="sm:col-span-5">
                 <label className="block text-[10px] font-bold uppercase text-[#849AAD] mb-1">
-                  Modelo / SKU
+                  Buscar Modelo / SKU
                 </label>
-                <select
+                <ModelSearchPicker
+                  products={products}
                   value={selectedSku}
-                  onChange={(e) => {
-                    const next = e.target.value;
+                  onChange={(next, p) => {
                     setSelectedSku(next);
-                    const p = products.find((x) => x.sku === next);
                     setSelectedSize(p?.variants?.[0]?.size || "27 MX");
                   }}
-                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] px-3 py-2 rounded-sm"
-                >
-                  {products.map((p) => (
-                    <option key={p.sku} value={p.sku}>
-                      {p.name} ({p.sku})
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div className="sm:col-span-3">
                 <label className="block text-[10px] font-bold uppercase text-[#849AAD] mb-1">

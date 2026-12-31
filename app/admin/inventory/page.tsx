@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { InventoryRecord, KardexEntry, KardexMovementType } from "@/lib/types";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
+import ModelSearchPicker from "@/components/admin/ModelSearchPicker";
 
 const ALL_SIZES = [
   "22", "22.5", "23", "23.5", "24", "24.5",
@@ -94,6 +95,10 @@ export default function AdminInventoryPage() {
   const [inventory, setInventory] = useState<InventoryRecord[]>([]);
   const [kardex, setKardex] = useState<KardexEntry[]>([]);
   const [query, setQuery] = useState("");
+  const [leatherFilter, setLeatherFilter] = useState<string>("all");
+  const [stockFilter, setStockFilter] = useState<"all" | "in_stock" | "low" | "out">("all");
+  const [showAllMatrix, setShowAllMatrix] = useState(false);
+  const [matrixPage, setMatrixPage] = useState(1);
   const [kardexTypeFilter, setKardexTypeFilter] = useState<string>("all");
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -257,15 +262,46 @@ export default function AdminInventoryPage() {
     }
   };
 
+  const leatherOptions = Array.from(
+    new Set(inventory.map((i) => i.leatherType).filter(Boolean))
+  ).sort();
+
+  const hasMatrixFilter =
+    query.trim().length > 0 || leatherFilter !== "all" || stockFilter !== "all";
+
   const filteredInventory = inventory.filter((item) => {
-    const q = query.toLowerCase();
-    return (
+    const q = query.trim().toLowerCase();
+    const matchQuery =
       !q ||
       item.sku.toLowerCase().includes(q) ||
       item.productName.toLowerCase().includes(q) ||
-      item.leatherType.toLowerCase().includes(q)
-    );
+      item.leatherType.toLowerCase().includes(q);
+    const matchLeather = leatherFilter === "all" || item.leatherType === leatherFilter;
+    const matchStock =
+      stockFilter === "all" ||
+      (stockFilter === "in_stock" && item.totalPhysical > 0) ||
+      (stockFilter === "low" && item.totalPhysical > 0 && item.totalPhysical <= 5) ||
+      (stockFilter === "out" && item.totalPhysical === 0);
+    return matchQuery && matchLeather && matchStock;
   });
+
+  const MATRIX_PAGE_SIZE = 10;
+  const totalMatrixPages = Math.max(1, Math.ceil(filteredInventory.length / MATRIX_PAGE_SIZE));
+  const safeMatrixPage = Math.min(matrixPage, totalMatrixPages);
+  const visibleInventory =
+    hasMatrixFilter || showAllMatrix
+      ? filteredInventory.slice(
+          (safeMatrixPage - 1) * MATRIX_PAGE_SIZE,
+          safeMatrixPage * MATRIX_PAGE_SIZE
+        )
+      : [];
+
+  const pickerProducts = inventory.map((i) => ({
+    sku: i.sku,
+    name: i.productName,
+    leatherType: i.leatherType,
+    variants: Object.entries(i.sizes).map(([size, d]) => ({ size, stock: d.physical })),
+  }));
 
   const filteredKardex = kardex.filter((entry) => {
     const matchType = kardexTypeFilter === "all" || entry.type === kardexTypeFilter;
@@ -395,19 +431,67 @@ export default function AdminInventoryPage() {
       {/* TAB 1: MATRIZ DE EXISTENCIAS */}
       {activeTab === "matrix" && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#849AAD]">
-            <span>
-              Haz clic en cualquier talla para registrar una <strong>Entrada de Producción, Venta, Devolución o Ajuste documentado</strong>.
-            </span>
-            <div className="flex items-center gap-4 font-bold">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Disponible
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Bajo (&lt;3)
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-500" /> Sin Existencia (0)
+          <div className="bg-white border border-[#B1C7D4]/60 p-3.5 rounded flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {(
+                [
+                  { id: "all", label: "Todos" },
+                  { id: "in_stock", label: "Con Existencia" },
+                  { id: "low", label: "Stock Bajo (≤5)" },
+                  { id: "out", label: "Agotados (0)" },
+                ] as const
+              ).map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => {
+                    setStockFilter(st.id);
+                    setMatrixPage(1);
+                  }}
+                  className={`px-2.5 py-1 text-[11px] font-bold uppercase border rounded-sm transition-colors ${
+                    stockFilter === st.id
+                      ? "bg-[#5E1C23] border-[#5E1C23] text-white"
+                      : "bg-[#F8FAFB] border-[#B1C7D4] text-[#605246] hover:bg-white"
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+
+              <select
+                value={leatherFilter}
+                onChange={(e) => {
+                  setLeatherFilter(e.target.value);
+                  setMatrixPage(1);
+                }}
+                className="bg-[#F8FAFB] border border-[#B1C7D4] px-2.5 py-1 text-[11px] text-[#605246] rounded-sm"
+              >
+                <option value="all">Todas las pieles</option>
+                {leatherOptions.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-3 text-[11px]">
+              {!hasMatrixFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAllMatrix((v) => !v);
+                    setMatrixPage(1);
+                  }}
+                  className="px-3 py-1.5 text-[11px] font-bold uppercase border border-[#5E1C23] text-[#5E1C23] hover:bg-[#FAF5F5] rounded-sm"
+                >
+                  {showAllMatrix ? "Ocultar lista" : `Ver todos (${inventory.length})`}
+                </button>
+              )}
+              <span className="flex items-center gap-1 text-[#849AAD] font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" /> Disp.
+                <span className="w-2 h-2 rounded-full bg-amber-500 ml-1.5" /> &lt;3
+                <span className="w-2 h-2 rounded-full bg-red-500 ml-1.5" /> 0
               </span>
             </div>
           </div>
@@ -427,7 +511,15 @@ export default function AdminInventoryPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#B1C7D4]/20 text-[#605246]">
-                {filteredInventory.map((item) => (
+                {visibleInventory.length === 0 ? (
+                  <tr>
+                    <td colSpan={columns.length + 3} className="p-8 text-center text-xs text-[#849AAD]">
+                      {hasMatrixFilter
+                        ? "No se encontraron modelos con ese criterio de búsqueda."
+                        : `Teclea un modelo, SKU o piel en el buscador superior — o elige un filtro — para consultar sus tallas (${inventory.length} modelos en inventario).`}
+                    </td>
+                  </tr>
+                ) : visibleInventory.map((item) => (
                   <tr key={item.sku} className="hover:bg-[#F4F7F9]/50 transition-colors">
                     <td className="p-3 text-left min-w-[200px]">
                       <span className="font-mono text-[#5E1C23] text-[10px] block font-bold">
@@ -499,6 +591,32 @@ export default function AdminInventoryPage() {
               </tbody>
             </table>
           </div>
+
+          {(hasMatrixFilter || showAllMatrix) && totalMatrixPages > 1 && (
+            <div className="flex items-center justify-between text-xs bg-white border border-[#B1C7D4]/60 px-4 py-2.5 rounded">
+              <span className="text-[#849AAD] font-mono">
+                Mostrando {visibleInventory.length} de {filteredInventory.length} modelos · Página {safeMatrixPage} de {totalMatrixPages}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safeMatrixPage <= 1}
+                  onClick={() => setMatrixPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1 border border-[#B1C7D4] bg-[#F8FAFB] hover:bg-white disabled:opacity-40 font-bold"
+                >
+                  ← Anterior
+                </button>
+                <button
+                  type="button"
+                  disabled={safeMatrixPage >= totalMatrixPages}
+                  onClick={() => setMatrixPage((p) => Math.min(totalMatrixPages, p + 1))}
+                  className="px-3 py-1 border border-[#B1C7D4] bg-[#F8FAFB] hover:bg-white disabled:opacity-40 font-bold"
+                >
+                  Siguiente →
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -652,11 +770,14 @@ export default function AdminInventoryPage() {
               {/* Allow switching SKU/Size when opened from header button */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block uppercase font-bold tracking-wider mb-1">Producto (SKU)</label>
-                  <select
+                  <label className="block uppercase font-bold tracking-wider mb-1">Buscar Producto (SKU)</label>
+                  <ModelSearchPicker
+                    products={pickerProducts}
                     value={movementModal.sku}
-                    onChange={(e) => {
-                      const nextItem = inventory.find((i) => i.sku === e.target.value);
+                    showPrice={false}
+                    compact
+                    onChange={(nextSku) => {
+                      const nextItem = inventory.find((i) => i.sku === nextSku);
                       if (!nextItem) return;
                       const nextSizes = Object.keys(nextItem.sizes);
                       const chosenSize = nextSizes.includes(movementModal.size)
@@ -670,14 +791,7 @@ export default function AdminInventoryPage() {
                         currentStock: nextItem.sizes[chosenSize]?.physical ?? 0,
                       });
                     }}
-                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] p-2.5 font-mono text-[11px] focus:outline-none focus:border-[#5E1C23]"
-                  >
-                    {inventory.map((i) => (
-                      <option key={i.sku} value={i.sku}>
-                        {i.sku} — {i.productName}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <div>
                   <label className="block uppercase font-bold tracking-wider mb-1">Talla (MX)</label>

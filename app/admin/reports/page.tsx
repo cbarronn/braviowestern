@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import { 
   BarChart3, 
   TrendingUp, 
@@ -24,6 +25,10 @@ import {
   FileText,
   CheckCircle2,
   RefreshCw,
+  Wallet,
+  Handshake,
+  Boxes,
+  Mail,
 } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
 
@@ -191,6 +196,22 @@ function mergeAnalyticsWithArchive(merged: any) {
 export default function AdminReportsPage() {
   const [data, setData] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<TabType>("ejecutivo");
+  const [interestQuery, setInterestQuery] = useState("");
+  const [interestLeather, setInterestLeather] = useState("all");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncTab = () => {
+      const params = new URLSearchParams(window.location.search);
+      const t = params.get("tab") as TabType | null;
+      if (t && ["ejecutivo", "semanal", "trafico", "intereses", "geografia", "busquedas", "consejo"].includes(t)) {
+        setActiveTab(t);
+      }
+    };
+    syncTab();
+    window.addEventListener("popstate", syncTab);
+    return () => window.removeEventListener("popstate", syncTab);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [historyRange, setHistoryRange] = useState<"all" | "today" | "7d" | "30d">("all");
@@ -532,7 +553,73 @@ export default function AdminReportsPage() {
         </div>
       </div>
 
-      {/* CONTENIDO SEGÚN PESTAÑA */}
+      {/* ACCESOS DIRECTOS DEL CENTRO DE REPORTES (SOLO EN RESUMEN EJECUTIVO) */}
+      {activeTab === "ejecutivo" && (
+        <div className="bg-white border border-[#B1C7D4]/60 rounded-sm p-4 shadow-xs print:hidden">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#849AAD] mb-3">
+            Centro de Reportes Especializados · Acceso Directo
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setActiveTab("trafico")}
+              className="p-3 bg-[#F8FAFB] hover:bg-[#FAF5F5] border border-[#B1C7D4]/60 hover:border-[#5E1C23] rounded-sm text-left transition-colors"
+            >
+              <Eye size={15} className="text-[#5E1C23] mb-1.5" />
+              <div className="font-bold text-[#605246]">Tráfico & Visitas</div>
+              <div className="text-[10px] text-[#849AAD]">Bitácora, IP y permanencia</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("intereses")}
+              className="p-3 bg-[#F8FAFB] hover:bg-[#FAF5F5] border border-[#B1C7D4]/60 hover:border-[#5E1C23] rounded-sm text-left transition-colors"
+            >
+              <Sparkles size={15} className="text-[#5E1C23] mb-1.5" />
+              <div className="font-bold text-[#605246]">Interés por Modelo</div>
+              <div className="text-[10px] text-[#849AAD]">Botas más vistas y tallas</div>
+            </button>
+
+            <Link
+              href="/admin/finance"
+              className="p-3 bg-[#F8FAFB] hover:bg-[#FAF5F5] border border-[#B1C7D4]/60 hover:border-[#5E1C23] rounded-sm text-left transition-colors block"
+            >
+              <Wallet size={15} className="text-[#5E1C23] mb-1.5" />
+              <div className="font-bold text-[#605246]">Balance & Gastos</div>
+              <div className="text-[10px] text-[#849AAD]">P&L, utilidad y ROAS real</div>
+            </Link>
+
+            <Link
+              href="/admin/consignment"
+              className="p-3 bg-[#F8FAFB] hover:bg-[#FAF5F5] border border-[#B1C7D4]/60 hover:border-[#5E1C23] rounded-sm text-left transition-colors block"
+            >
+              <Handshake size={15} className="text-[#5E1C23] mb-1.5" />
+              <div className="font-bold text-[#605246]">Consignación PDF</div>
+              <div className="text-[10px] text-[#849AAD]">Eficiencia por socio</div>
+            </Link>
+
+            <a
+              href="/api/admin/inventory/kardex-export"
+              className="p-3 bg-[#F8FAFB] hover:bg-[#FAF5F5] border border-[#B1C7D4]/60 hover:border-[#5E1C23] rounded-sm text-left transition-colors block"
+            >
+              <Boxes size={15} className="text-[#5E1C23] mb-1.5" />
+              <div className="font-bold text-[#605246]">Kárdex Excel</div>
+              <div className="text-[10px] text-[#849AAD]">Descargar movimientos</div>
+            </a>
+
+            <Link
+              href="/admin/labels?tab=digest"
+              className="p-3 bg-[#F8FAFB] hover:bg-[#FAF5F5] border border-[#B1C7D4]/60 hover:border-[#5E1C23] rounded-sm text-left transition-colors block"
+            >
+              <Mail size={15} className="text-[#5E1C23] mb-1.5" />
+              <div className="font-bold text-[#605246]">Resumen Correo</div>
+              <div className="text-[10px] text-[#849AAD]">Enviar corte semanal</div>
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* CONTENIDO SEGÚN PESTAÑA (CADA REPORTE EN SU VISTA COMPACTA, SIN SCROLL INFINITO) */}
 
       {/* TAB 1 & 2: VENTAS SEMANALES */}
       {(activeTab === "ejecutivo" || activeTab === "semanal") && (
@@ -675,7 +762,7 @@ export default function AdminReportsPage() {
       )}
 
       {/* TAB 3: TRÁFICO WEB & CONSULTAS EN LA PÁGINA */}
-      {(activeTab === "ejecutivo" || activeTab === "trafico") && (
+      {activeTab === "trafico" && (
         <div className="bg-white border border-[#B1C7D4]/60 rounded-sm shadow-xs p-6 sm:p-8 space-y-6">
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 border-b border-[#B1C7D4]/40 pb-4">
             <div>
@@ -893,7 +980,7 @@ export default function AdminReportsPage() {
       )}
 
       {/* TAB 3B: INTERÉS POR PRODUCTO (QUÉ MODELOS DESEAN MÁS) */}
-      {(activeTab === "ejecutivo" || activeTab === "intereses") && (
+      {activeTab === "intereses" && (
         <div className="bg-white border border-[#B1C7D4]/60 rounded-sm shadow-xs p-6 sm:p-8 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#B1C7D4]/40 pb-4">
             <div>
@@ -965,6 +1052,36 @@ export default function AdminReportsPage() {
                 ))}
               </div>
 
+              {/* Search & Filter on Interest Ranking */}
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#849AAD]" />
+                  <input
+                    type="text"
+                    value={interestQuery}
+                    onChange={(e) => setInterestQuery(e.target.value)}
+                    placeholder="Buscar modelo o SKU en ranking de interés..."
+                    className="w-full bg-[#F8FAFB] border border-[#B1C7D4] pl-8 pr-3 py-2 text-xs text-[#605246] focus:outline-none focus:border-[#5E1C23] rounded-sm"
+                  />
+                </div>
+                <select
+                  value={interestLeather}
+                  onChange={(e) => setInterestLeather(e.target.value)}
+                  className="bg-[#F8FAFB] border border-[#B1C7D4] px-3 py-2 text-xs text-[#605246] rounded-sm"
+                >
+                  <option value="all">Todas las pieles</option>
+                  {Array.from(
+                    new Set((productInterest.ranking || []).map((r: any) => r.leatherType).filter(Boolean))
+                  )
+                    .sort()
+                    .map((l: any) => (
+                      <option key={l} value={l}>
+                        {l}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
               {/* Full Ranking Table */}
               <div className="border border-[#B1C7D4]/50 rounded overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -982,7 +1099,19 @@ export default function AdminReportsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#B1C7D4]/30">
-                    {(productInterest.ranking || []).map((item: any, idx: number) => (
+                    {(productInterest.ranking || [])
+                      .filter((item: any) => {
+                        const q = interestQuery.trim().toLowerCase();
+                        const matchQ =
+                          !q ||
+                          (item.name || "").toLowerCase().includes(q) ||
+                          (item.sku || "").toLowerCase().includes(q) ||
+                          (item.leatherType || "").toLowerCase().includes(q);
+                        const matchL =
+                          interestLeather === "all" || item.leatherType === interestLeather;
+                        return matchQ && matchL;
+                      })
+                      .map((item: any, idx: number) => (
                       <tr key={item.sku} className="hover:bg-[#F8FAFB]">
                         <td className="p-3 font-mono font-bold text-[#5E1C23]">#{idx + 1}</td>
                         <td className="p-3">
@@ -1048,7 +1177,7 @@ export default function AdminReportsPage() {
       )}
 
       {/* TAB 4: DE DÓNDE NOS VISITAN (GEOGRAFÍA) */}
-      {(activeTab === "ejecutivo" || activeTab === "geografia") && (
+      {activeTab === "geografia" && (
         <div className="bg-white border border-[#B1C7D4]/60 rounded-sm shadow-xs p-6 sm:p-8 space-y-6">
           <div className="flex justify-between items-center border-b border-[#B1C7D4]/40 pb-4">
             <div>
@@ -1135,7 +1264,7 @@ export default function AdminReportsPage() {
       )}
 
       {/* TAB 5: QUÉ BUSCAN LOS CLIENTES */}
-      {(activeTab === "ejecutivo" || activeTab === "busquedas") && (
+      {activeTab === "busquedas" && (
         <div className="bg-white border border-[#B1C7D4]/60 rounded-sm shadow-xs p-6 sm:p-8 space-y-6">
           <div className="flex justify-between items-center border-b border-[#B1C7D4]/40 pb-4">
             <div>
@@ -1196,7 +1325,7 @@ export default function AdminReportsPage() {
       )}
 
       {/* TAB 6: INFORME EJECUTIVO PARA CONSEJO DE ADMINISTRACIÓN */}
-      {(activeTab === "ejecutivo" || activeTab === "consejo") && (
+      {activeTab === "consejo" && (
         <div className="bg-white border-2 border-[#5E1C23]/20 rounded-sm shadow-md p-6 sm:p-10 space-y-8 print:border-none print:shadow-none print:p-0">
           {/* Header Membretado */}
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b-2 border-[#5E1C23] pb-6 gap-4">

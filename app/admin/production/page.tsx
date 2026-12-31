@@ -12,8 +12,10 @@ import {
   X,
   Factory,
   ArrowRight,
+  Search,
 } from "lucide-react";
 import { Product, ProductionOrder, ProductionStage } from "@/lib/types";
+import ModelSearchPicker from "@/components/admin/ModelSearchPicker";
 
 interface CostingRow {
   sku: string;
@@ -62,6 +64,11 @@ export default function AdminProductionPage() {
   const [autoAddExpense, setAutoAddExpense] = useState(true);
   const [notes, setNotes] = useState("");
   const [sizeQuantities, setSizeQuantities] = useState<Record<string, number>>({});
+
+  // Costing search & filter (search-first, don't dump all models)
+  const [costingQuery, setCostingQuery] = useState("");
+  const [costingLeather, setCostingLeather] = useState("all");
+  const [showAllCosting, setShowAllCosting] = useState(false);
 
   // Costing inline edits
   const [editingSku, setEditingSku] = useState<string | null>(null);
@@ -373,7 +380,52 @@ export default function AdminProductionPage() {
         </div>
       ) : (
         /* TAB 2: COSTING & MARGIN */
-        <div className="bg-white border border-[#B1C7D4]/60 rounded-sm overflow-x-auto shadow-xs">
+        (() => {
+          const leatherTypes = Array.from(new Set(costing.map((c) => c.leatherType).filter(Boolean))).sort();
+          const hasFilter = costingQuery.trim().length > 0 || costingLeather !== "all";
+          const filteredCosting = costing.filter((c) => {
+            const q = costingQuery.trim().toLowerCase();
+            const matchQ = !q || c.name.toLowerCase().includes(q) || c.sku.toLowerCase().includes(q) || (c.leatherType || "").toLowerCase().includes(q);
+            const matchL = costingLeather === "all" || c.leatherType === costingLeather;
+            return matchQ && matchL;
+          });
+          const visibleCosting = hasFilter || showAllCosting ? filteredCosting : [];
+
+          return (
+        <div className="space-y-3">
+          <div className="bg-white border border-[#B1C7D4]/60 rounded-sm p-3.5 flex flex-wrap items-center gap-3 shadow-xs">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#849AAD]" />
+              <input
+                type="text"
+                value={costingQuery}
+                onChange={(e) => setCostingQuery(e.target.value)}
+                placeholder="Teclea modelo, SKU o piel para consultar/editar costeo..."
+                className="w-full bg-[#F4F7F9] border border-[#B1C7D4] pl-8 pr-3 py-2 text-xs text-[#605246] focus:outline-none focus:border-[#5E1C23] rounded-sm"
+              />
+            </div>
+            <select
+              value={costingLeather}
+              onChange={(e) => setCostingLeather(e.target.value)}
+              className="bg-[#F4F7F9] border border-[#B1C7D4] px-3 py-2 text-xs text-[#605246] rounded-sm"
+            >
+              <option value="all">Todas las pieles</option>
+              {leatherTypes.map((l) => (
+                <option key={l} value={l}>{l}</option>
+              ))}
+            </select>
+            {!hasFilter && (
+              <button
+                type="button"
+                onClick={() => setShowAllCosting((v) => !v)}
+                className="px-3 py-2 text-[11px] font-bold uppercase border border-[#B1C7D4] bg-white hover:bg-[#F4F7F9] text-[#605246] rounded-sm"
+              >
+                {showAllCosting ? "Ocultar lista" : `Ver todos (${costing.length})`}
+              </button>
+            )}
+          </div>
+
+          <div className="bg-white border border-[#B1C7D4]/60 rounded-sm overflow-x-auto shadow-xs">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F8FAFB] border-b border-[#B1C7D4]/50 text-[10px] uppercase text-[#849AAD]">
               <tr>
@@ -389,7 +441,15 @@ export default function AdminProductionPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#B1C7D4]/30">
-              {costing.map((c) => {
+              {visibleCosting.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="p-8 text-center text-xs text-[#849AAD]">
+                    {hasFilter
+                      ? "Sin modelos que coincidan con tu búsqueda."
+                      : `Teclea el nombre, SKU o tipo de piel arriba para consultar su costeo (${costing.length} modelos disponibles).`}
+                  </td>
+                </tr>
+              ) : visibleCosting.map((c) => {
                 const isEdit = editingSku === c.sku;
                 return (
                   <tr key={c.sku} className="hover:bg-[#F8FAFB]">
@@ -526,7 +586,10 @@ export default function AdminProductionPage() {
               })}
             </tbody>
           </table>
+          </div>
         </div>
+          );
+        })()
       )}
 
       {/* Modal: New Production Order */}
@@ -544,22 +607,16 @@ export default function AdminProductionPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-[#849AAD] mb-1">
-                    Modelo a Fabricar
+                    Buscar Modelo a Fabricar
                   </label>
-                  <select
+                  <ModelSearchPicker
+                    products={products}
                     value={sku}
-                    onChange={(e) => {
-                      setSku(e.target.value);
+                    onChange={(next) => {
+                      setSku(next);
                       setSizeQuantities({});
                     }}
-                    className="w-full bg-[#F4F7F9] border border-[#B1C7D4] px-3 py-2 rounded-sm"
-                  >
-                    {products.map((p) => (
-                      <option key={p.sku} value={p.sku}>
-                        {p.name} ({p.sku})
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold uppercase text-[#849AAD] mb-1">

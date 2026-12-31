@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { ConsignmentPartner, ConsignmentRecord, Product } from "@/lib/types";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
+import ModelSearchPicker from "@/components/admin/ModelSearchPicker";
 
 const STATUS_BADGES: Record<ConsignmentRecord["status"], { label: string; cls: string }> = {
   en_consignacion: { label: "En Consignación", cls: "bg-amber-50 text-amber-800 border-amber-300" },
@@ -1357,28 +1358,24 @@ export default function AdminConsignmentPage() {
 
                   return (
                     <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-[#F8FAFB] p-2 border border-[#B1C7D4]/50">
-                      <select
-                        value={row.sku}
-                        onChange={(e) => {
-                          const nextSku = e.target.value;
-                          const nextP = products.find((p) => p.sku === nextSku);
-                          setDeliveryForm((prev) => ({
-                            ...prev,
-                            items: prev.items.map((it, i) =>
-                              i === idx
-                                ? { ...it, sku: nextSku, size: nextP?.variants?.[0]?.size || "27 MX" }
-                                : it
-                            ),
-                          }));
-                        }}
-                        className="col-span-6 bg-white border border-[#B1C7D4] p-2 text-[11px]"
-                      >
-                        {products.map((p) => (
-                          <option key={p.sku} value={p.sku}>
-                            {p.sku} — {p.name} (${p.price.toLocaleString("es-MX")})
-                          </option>
-                        ))}
-                      </select>
+                      <div className="col-span-6">
+                        <ModelSearchPicker
+                          products={products}
+                          value={row.sku}
+                          compact
+                          showFilters={false}
+                          onChange={(nextSku, nextP) => {
+                            setDeliveryForm((prev) => ({
+                              ...prev,
+                              items: prev.items.map((it, i) =>
+                                i === idx
+                                  ? { ...it, sku: nextSku, size: nextP?.variants?.[0]?.size || "27 MX" }
+                                  : it
+                              ),
+                            }));
+                          }}
+                        />
+                      </div>
 
                       <select
                         value={row.size}

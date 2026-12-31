@@ -20,6 +20,7 @@ import {
   ReturnTicketType,
   ReturnWarrantyTicket,
 } from "@/lib/types";
+import ModelSearchPicker from "@/components/admin/ModelSearchPicker";
 
 export default function AdminPostventaPage() {
   const [tab, setTab] = useState<"carts" | "returns">("carts");
@@ -509,19 +510,13 @@ export default function AdminPostventaPage() {
 
               <div>
                 <label className="block text-[10px] font-bold uppercase text-[#849AAD] mb-1">
-                  Modelo / SKU
+                  Buscar Modelo / SKU
                 </label>
-                <select
+                <ModelSearchPicker
+                  products={products}
                   value={form.sku}
-                  onChange={(e) => setForm({ ...form, sku: e.target.value })}
-                  className="w-full bg-[#F4F7F9] border border-[#B1C7D4] px-3 py-2 rounded-sm"
-                >
-                  {products.map((p) => (
-                    <option key={p.sku} value={p.sku}>
-                      {p.name} ({p.sku})
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => setForm({ ...form, sku: next })}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
