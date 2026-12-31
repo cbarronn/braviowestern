@@ -53,6 +53,35 @@ export default function CheckoutPage() {
       .catch((err) => console.error("Could not load payment settings:", err));
   }, []);
 
+  // Silent abandoned-cart capture when customer enters email or phone in checkout
+  useEffect(() => {
+    if (cart.length === 0 || completedOrder) return;
+    const hasEmail = formData.email.includes("@") && formData.email.includes(".");
+    const hasPhone = formData.phone.replace(/\D/g, "").length >= 10;
+    if (!hasEmail && !hasPhone) return;
+
+    const timer = setTimeout(() => {
+      let visitorId = "checkout";
+      try {
+        visitorId = window.localStorage.getItem("bravio_visitor_id") || "checkout";
+      } catch {}
+      fetch("/api/cart/abandon", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          visitorId,
+          customerName: `${formData.firstName} ${formData.lastName}`.trim(),
+          customerEmail: formData.email,
+          customerPhone: formData.phone,
+          items: cart,
+          total,
+        }),
+      }).catch(() => {});
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [formData.email, formData.phone, formData.firstName, formData.lastName, cart, total, completedOrder]);
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };

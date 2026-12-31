@@ -97,6 +97,14 @@ export interface PersistedDbSnapshot {
   expenses?: any[];
   expenseSeq?: number;
   media?: any[];
+  productCostings?: [string, any][];
+  productionOrders?: any[];
+  productionSeq?: number;
+  abandonedCarts?: any[];
+  returnTickets?: any[];
+  returnSeq?: number;
+  directQuotes?: any[];
+  quoteSeq?: number;
 }
 
 export function loadLocalSnapshotSync(): PersistedDbSnapshot | null {

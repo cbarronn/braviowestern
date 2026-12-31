@@ -36,7 +36,15 @@ import {
   ExpenseAttachment,
   ExpenseCategory,
   ExpensePaymentMethod,
-  ExpenseType
+  ExpenseType,
+  ProductCosting,
+  ProductionOrder,
+  ProductionStage,
+  AbandonedCart,
+  ReturnWarrantyTicket,
+  ReturnTicketType,
+  ReturnTicketStatus,
+  DirectQuote
 } from "@/lib/types";
 import { PRODUCTS_CATALOG } from "./products";
 import { DEFAULT_SITE_TEXTS } from "@/lib/content/default-site-texts";
@@ -505,6 +513,14 @@ class MockDatabase {
   private consignmentSeq = 1;
   private expenses: ExpenseRecord[] = [];
   private expenseSeq = 1;
+  private productCostings: Map<string, ProductCosting> = new Map();
+  private productionOrders: ProductionOrder[] = [];
+  private productionSeq = 1;
+  private abandonedCarts: AbandonedCart[] = [];
+  private returnTickets: ReturnWarrantyTicket[] = [];
+  private returnSeq = 1;
+  private directQuotes: DirectQuote[] = [];
+  private quoteSeq = 1;
   private pageVisits: {
     visitId: string;
     visitorId: string;
@@ -2884,6 +2900,497 @@ class MockDatabase {
     };
   }
 
+  // ==========================================
+  // COSTEO UNITARIO, PRODUCCIÓN, CARRITOS ABANDONADOS, GARANTÍAS & POS
+  // ==========================================
+
+  getProductCostingSummary() {
+    return this.products.map((p) => {
+      const c = this.productCostings.get(p.sku.toUpperCase()) || {
+        sku: p.sku,
+        leatherCost: Math.round(p.price * 0.18),
+        workshopCost: Math.round(p.price * 0.16),
+        packagingCost: 95,
+        shippingCost: 185,
+        otherCost: 50,
+        updatedAt: "",
+      };
+      const totalUnitCost =
+        (c.leatherCost || 0) +
+        (c.workshopCost || 0) +
+        (c.packagingCost || 0) +
+        (c.shippingCost || 0) +
+        (c.otherCost || 0);
+      const unitProfit = p.price - totalUnitCost;
+      const marginPercent =
+        p.price > 0 ? Number(((unitProfit / p.price) * 100).toFixed(1)) : 0;
+
+      // Real sold units for this SKU
+      let unitsSold = 0;
+      let totalRevenue = 0;
+      for (const o of this.orders) {
+        if (o.status === "cancelled" || o.status === "pending_payment") continue;
+        for (const it of o.items || []) {
+          if (
+            (it.sku || "").toUpperCase() === p.sku.toUpperCase() ||
+            it.productId === p.id
+          ) {
+            unitsSold += it.quantity || 1;
+            totalRevenue += (it.price || p.price) * (it.quantity || 1);
+          }
+        }
+      }
+      const realizedProfit = totalRevenue - unitsSold * totalUnitCost;
+
+      return {
+        sku: p.sku,
+        name: p.name,
+        leatherType: p.leatherType,
+        price: p.price,
+        featuredImage: p.featuredImage,
+        isCustomCost: this.productCostings.has(p.sku.toUpperCase()),
+        leatherCost: c.leatherCost,
+        workshopCost: c.workshopCost,
+        packagingCost: c.packagingCost,
+        shippingCost: c.shippingCost,
+        otherCost: c.otherCost,
+        totalUnitCost,
+        unitProfit,
+        marginPercent,
+        unitsSold,
+        totalRevenue,
+        realizedProfit,
+        updatedAt: c.updatedAt,
+      };
+    });
+  }
+
+  saveProductCosting(data: Omit<ProductCosting, "updatedAt">, user = "Admin"): ProductCosting {
+    const skuKey = data.sku.trim().toUpperCase();
+    const record: ProductCosting = {
+      sku: skuKey,
+      leatherCost: Math.max(0, Number(data.leatherCost) || 0),
+      workshopCost: Math.max(0, Number(data.workshopCost) || 0),
+      packagingCost: Math.max(0, Number(data.packagingCost) || 0),
+      shippingCost: Math.max(0, Number(data.shippingCost) || 0),
+      otherCost: Math.max(0, Number(data.otherCost) || 0),
+      updatedAt: new Date().toISOString(),
+    };
+    this.productCostings.set(skuKey, record);
+    this.addAudit(
+      "COSTING_UPDATE",
+      "Finance",
+      skuKey,
+      `Costeo unitario actualizado para ${skuKey} (Total costo: $${record.leatherCost + record.workshopCost + record.packagingCost + record.shippingCost + record.otherCost} MXN)`,
+      user
+    );
+    this.schedulePersist();
+    return record;
+  }
+
+  // Production Orders (Taller León, Gto.)
+  getProductionOrders(): ProductionOrder[] {
+    return [...this.productionOrders].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+  }
+
+  createProductionOrder(data: {
+    sku: string;
+    items: { size: string; qty: number }[];
+    unitCost?: number;
+    workshopName?: string;
+    promisedDate?: string;
+    autoAddExpense?: boolean;
+    notes?: string;
+    createdBy: string;
+  }): ProductionOrder {
+    const prod = this.products.find(
+      (p) => p.sku.toUpperCase() === data.sku.trim().toUpperCase() || p.id === data.sku
+    );
+    if (!prod) throw new Error(`Modelo ${data.sku} no encontrado en catálogo.`);
+    const cleanItems = (data.items || [])
+      .map((i) => ({ size: String(i.size).trim(), qty: Math.max(1, Math.floor(Number(i.qty) || 0)) }))
+      .filter((i) => i.size && i.qty > 0);
+    if (cleanItems.length === 0) throw new Error("Agrega al menos una talla y cantidad a producir.");
+
+    const totalPairs = cleanItems.reduce((s, i) => s + i.qty, 0);
+    const savedCost = this.productCostings.get(prod.sku.toUpperCase());
+    const defaultUnitCost = savedCost
+      ? savedCost.leatherCost + savedCost.workshopCost + savedCost.packagingCost
+      : Math.round(prod.price * 0.36);
+    const unitCost =
+      data.unitCost !== undefined && Number(data.unitCost) >= 0
+        ? Number(data.unitCost)
+        : defaultUnitCost;
+
+    const year = new Date().getFullYear();
+    const folio = `PRD-${year}-${String(this.productionSeq++).padStart(4, "0")}`;
+    const promised =
+      data.promisedDate ||
+      new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+
+    const order: ProductionOrder = {
+      id: `prd-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      folio,
+      sku: prod.sku,
+      productName: prod.name,
+      leatherType: prod.leatherType,
+      items: cleanItems,
+      totalPairs,
+      unitCost,
+      totalCost: Math.round(totalPairs * unitCost),
+      stage: "corte",
+      workshopName: (data.workshopName || "Taller Matriz León, Gto.").trim(),
+      promisedDate: promised,
+      autoAddExpense: data.autoAddExpense ?? true,
+      kardexApplied: false,
+      expenseApplied: false,
+      notes: data.notes?.trim() || undefined,
+      createdBy: data.createdBy || "Admin",
+      createdAt: new Date().toISOString(),
+    };
+
+    this.productionOrders.unshift(order);
+    this.addAudit(
+      "PRODUCTION_CREATE",
+      "Production",
+      order.folio,
+      `Orden de producción ${order.folio}: ${totalPairs} pares de ${prod.sku} (${order.workshopName})`,
+      order.createdBy
+    );
+    this.schedulePersist();
+    return order;
+  }
+
+  updateProductionStage(
+    id: string,
+    stage: ProductionStage,
+    user = "Admin"
+  ): ProductionOrder | null {
+    const order = this.productionOrders.find((o) => o.id === id);
+    if (!order) return null;
+
+    order.stage = stage;
+
+    if (stage === "terminado") {
+      order.completedAt = new Date().toISOString();
+      // Automatically add completed pairs into Inventory & Kárdex
+      if (!order.kardexApplied) {
+        for (const it of order.items) {
+          this.recordKardexMovement({
+            sku: order.sku,
+            size: it.size,
+            type: "produccion",
+            quantity: it.qty,
+            reference: order.folio,
+            notes: `Terminado de producción · ${order.workshopName}`,
+            user,
+          });
+        }
+        order.kardexApplied = true;
+      }
+
+      // Optionally record manufacturing cost in Gastos Operativos
+      if (order.autoAddExpense && !order.expenseApplied && order.totalCost > 0) {
+        this.addExpense({
+          date: new Date().toISOString().slice(0, 10),
+          category: "produccion",
+          concept: `Producción ${order.folio}: ${order.totalPairs} pares ${order.productName}`,
+          vendor: order.workshopName,
+          amount: order.totalCost,
+          paymentMethod: "transferencia",
+          expenseType: "variable",
+          invoiceRef: order.folio,
+          isDeductible: true,
+          notes: `Generado automáticamente al terminar orden ${order.folio}`,
+          createdBy: user,
+        });
+        order.expenseApplied = true;
+      }
+    }
+
+    this.addAudit(
+      "PRODUCTION_STAGE",
+      "Production",
+      order.folio,
+      `Orden ${order.folio} cambió a etapa: ${stage.toUpperCase()}`,
+      user
+    );
+    this.schedulePersist();
+    return order;
+  }
+
+  // Abandoned Carts
+  getAbandonedCarts(): AbandonedCart[] {
+    return [...this.abandonedCarts].sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt)
+    );
+  }
+
+  upsertAbandonedCart(data: {
+    visitorId: string;
+    customerName?: string;
+    customerEmail?: string;
+    customerPhone?: string;
+    items: { sku: string; name: string; size: string; qty: number; price: number }[];
+    total: number;
+  }): AbandonedCart | null {
+    if (!data.items || data.items.length === 0) return null;
+    const emailKey = (data.customerEmail || "").trim().toLowerCase();
+    const existing = this.abandonedCarts.find(
+      (c) =>
+        c.status !== "recovered" &&
+        ((emailKey && c.customerEmail?.toLowerCase() === emailKey) ||
+          (data.visitorId && c.visitorId === data.visitorId))
+    );
+    const now = new Date().toISOString();
+    if (existing) {
+      if (data.customerName) existing.customerName = data.customerName.trim();
+      if (emailKey) existing.customerEmail = emailKey;
+      if (data.customerPhone) existing.customerPhone = data.customerPhone.trim();
+      existing.items = data.items;
+      existing.total = Number(data.total) || 0;
+      existing.updatedAt = now;
+      this.schedulePersist();
+      return existing;
+    }
+
+    const cart: AbandonedCart = {
+      id: `cart-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      visitorId: data.visitorId || `vis-${Date.now()}`,
+      customerName: data.customerName?.trim() || undefined,
+      customerEmail: emailKey || undefined,
+      customerPhone: data.customerPhone?.trim() || undefined,
+      items: data.items,
+      total: Number(data.total) || 0,
+      status: "abandoned",
+      remindersSent: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.abandonedCarts.unshift(cart);
+    if (this.abandonedCarts.length > 500) this.abandonedCarts.length = 500;
+    this.schedulePersist();
+    return cart;
+  }
+
+  markCartRecoveredByEmail(email: string): void {
+    const clean = (email || "").trim().toLowerCase();
+    if (!clean) return;
+    for (const c of this.abandonedCarts) {
+      if (c.customerEmail?.toLowerCase() === clean && c.status !== "recovered") {
+        c.status = "recovered";
+        c.updatedAt = new Date().toISOString();
+      }
+    }
+  }
+
+  updateAbandonedCartStatus(
+    id: string,
+    status: AbandonedCart["status"],
+    incrementReminder = false
+  ): AbandonedCart | null {
+    const cart = this.abandonedCarts.find((c) => c.id === id);
+    if (!cart) return null;
+    cart.status = status;
+    if (incrementReminder) {
+      cart.remindersSent = (cart.remindersSent || 0) + 1;
+      cart.lastReminderAt = new Date().toISOString();
+    }
+    cart.updatedAt = new Date().toISOString();
+    this.schedulePersist();
+    return cart;
+  }
+
+  // Returns, Size Exchanges & Goodyear Welt Warranties
+  getReturnTickets(): ReturnWarrantyTicket[] {
+    return [...this.returnTickets].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+  }
+
+  createReturnTicket(data: {
+    type: ReturnTicketType;
+    orderNumber: string;
+    customerName: string;
+    customerEmail?: string;
+    customerPhone?: string;
+    sku: string;
+    originalSize: string;
+    requestedSize?: string;
+    reason: string;
+    returnTracking?: string;
+    notes?: string;
+    createdBy: string;
+  }): ReturnWarrantyTicket {
+    const prod = this.products.find(
+      (p) => p.sku.toUpperCase() === data.sku.trim().toUpperCase()
+    );
+    const year = new Date().getFullYear();
+    const folio = `GAR-${year}-${String(this.returnSeq++).padStart(4, "0")}`;
+    const now = new Date().toISOString();
+    const ticket: ReturnWarrantyTicket = {
+      id: `ret-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      folio,
+      type: data.type,
+      orderNumber: data.orderNumber.trim() || "DIRECTO",
+      customerName: data.customerName.trim(),
+      customerEmail: data.customerEmail?.trim().toLowerCase() || undefined,
+      customerPhone: data.customerPhone?.trim() || undefined,
+      sku: prod?.sku || data.sku.trim().toUpperCase(),
+      productName: prod?.name || data.sku.trim(),
+      originalSize: data.originalSize.trim(),
+      requestedSize: data.requestedSize?.trim() || undefined,
+      reason: data.reason.trim(),
+      status: "solicitado",
+      returnTracking: data.returnTracking?.trim() || undefined,
+      kardexApplied: false,
+      notes: data.notes?.trim() || undefined,
+      createdBy: data.createdBy || "Admin",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.returnTickets.unshift(ticket);
+    this.addAudit(
+      "RETURN_TICKET_CREATE",
+      "Postventa",
+      ticket.folio,
+      `Ticket ${ticket.type} (${ticket.folio}) para ${ticket.customerName} · ${ticket.sku} Talla ${ticket.originalSize}`,
+      ticket.createdBy
+    );
+    this.schedulePersist();
+    return ticket;
+  }
+
+  updateReturnTicket(
+    id: string,
+    updates: {
+      status?: ReturnTicketStatus;
+      returnTracking?: string;
+      replacementTracking?: string;
+      notes?: string;
+    },
+    user = "Admin"
+  ): ReturnWarrantyTicket | null {
+    const ticket = this.returnTickets.find((t) => t.id === id);
+    if (!ticket) return null;
+    if (updates.status) ticket.status = updates.status;
+    if (updates.returnTracking !== undefined) ticket.returnTracking = updates.returnTracking;
+    if (updates.replacementTracking !== undefined)
+      ticket.replacementTracking = updates.replacementTracking;
+    if (updates.notes !== undefined) ticket.notes = updates.notes;
+    ticket.updatedAt = new Date().toISOString();
+
+    // Auto-apply Kárdex adjustments when completed
+    if (ticket.status === "completado" && !ticket.kardexApplied) {
+      try {
+        if (ticket.type === "devolucion" || ticket.type === "cambio_talla") {
+          this.recordKardexMovement({
+            sku: ticket.sku,
+            size: ticket.originalSize,
+            type: "devolucion",
+            quantity: 1,
+            reference: ticket.folio,
+            notes: `Devolución / Cambio ${ticket.folio} · Cliente: ${ticket.customerName}`,
+            user,
+          });
+        }
+        if (ticket.type === "cambio_talla" && ticket.requestedSize) {
+          this.recordKardexMovement({
+            sku: ticket.sku,
+            size: ticket.requestedSize,
+            type: "venta",
+            quantity: 1,
+            reference: ticket.folio,
+            notes: `Envío talla de reemplazo ${ticket.requestedSize} (${ticket.folio})`,
+            user,
+          });
+        }
+        ticket.kardexApplied = true;
+      } catch {
+        // ignore if SKU not in catalog
+      }
+    }
+
+    this.addAudit(
+      "RETURN_TICKET_UPDATE",
+      "Postventa",
+      ticket.folio,
+      `Ticket ${ticket.folio} actualizado a ${ticket.status.toUpperCase()}`,
+      user
+    );
+    this.schedulePersist();
+    return ticket;
+  }
+
+  // Direct Quotes (POS / Showroom / WhatsApp)
+  getDirectQuotes(): DirectQuote[] {
+    return [...this.directQuotes].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+  }
+
+  createDirectQuote(data: {
+    customerName: string;
+    customerEmail?: string;
+    customerPhone?: string;
+    items: { sku: string; name: string; size: string; qty: number; unitPrice: number }[];
+    discount?: number;
+    shipping?: number;
+    validDays?: number;
+    notes?: string;
+    createdBy: string;
+  }): DirectQuote {
+    const subtotal = data.items.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+    const discount = Math.max(0, Number(data.discount) || 0);
+    const shipping = Math.max(0, Number(data.shipping) || 0);
+    const total = Math.max(0, subtotal - discount + shipping);
+    const year = new Date().getFullYear();
+    const folio = `COT-${year}-${String(this.quoteSeq++).padStart(4, "0")}`;
+    const validUntil = new Date(
+      Date.now() + (data.validDays || 7) * 86400000
+    )
+      .toISOString()
+      .slice(0, 10);
+
+    const quote: DirectQuote = {
+      id: `cot-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      folio,
+      customerName: data.customerName.trim(),
+      customerEmail: data.customerEmail?.trim().toLowerCase() || undefined,
+      customerPhone: data.customerPhone?.trim() || undefined,
+      items: data.items,
+      subtotal,
+      discount,
+      shipping,
+      total,
+      status: "enviada",
+      validUntil,
+      notes: data.notes?.trim() || undefined,
+      createdBy: data.createdBy || "Admin",
+      createdAt: new Date().toISOString(),
+    };
+    this.directQuotes.unshift(quote);
+    this.addAudit(
+      "QUOTE_CREATE",
+      "POS",
+      quote.folio,
+      `Cotización ${quote.folio} para ${quote.customerName} por $${quote.total.toLocaleString("es-MX")} MXN`,
+      quote.createdBy
+    );
+    this.schedulePersist();
+    return quote;
+  }
+
+  markQuoteConverted(id: string): DirectQuote | null {
+    const q = this.directQuotes.find((x) => x.id === id);
+    if (!q) return null;
+    q.status = "convertida";
+    this.schedulePersist();
+    return q;
+  }
+
   private applySnapshot(snap: PersistedDbSnapshot) {
     if (Array.isArray(snap.orders)) this.orders = snap.orders;
     if (Array.isArray(snap.products) && snap.products.length > 0) this.products = snap.products;
@@ -2966,6 +3473,16 @@ class MockDatabase {
     if (Array.isArray(snap.expenses)) this.expenses = snap.expenses;
     if (typeof snap.expenseSeq === "number" && snap.expenseSeq > 0) this.expenseSeq = snap.expenseSeq;
     if (Array.isArray(snap.media) && snap.media.length > 0) this.media = snap.media;
+    if (Array.isArray(snap.productCostings)) {
+      this.productCostings = new Map(snap.productCostings);
+    }
+    if (Array.isArray(snap.productionOrders)) this.productionOrders = snap.productionOrders;
+    if (typeof snap.productionSeq === "number" && snap.productionSeq > 0) this.productionSeq = snap.productionSeq;
+    if (Array.isArray(snap.abandonedCarts)) this.abandonedCarts = snap.abandonedCarts;
+    if (Array.isArray(snap.returnTickets)) this.returnTickets = snap.returnTickets;
+    if (typeof snap.returnSeq === "number" && snap.returnSeq > 0) this.returnSeq = snap.returnSeq;
+    if (Array.isArray(snap.directQuotes)) this.directQuotes = snap.directQuotes;
+    if (typeof snap.quoteSeq === "number" && snap.quoteSeq > 0) this.quoteSeq = snap.quoteSeq;
   }
 
   async hydrateFromCloud(): Promise<void> {
@@ -3132,6 +3649,14 @@ class MockDatabase {
       expenses: this.expenses,
       expenseSeq: this.expenseSeq,
       media: this.media,
+      productCostings: Array.from(this.productCostings.entries()),
+      productionOrders: this.productionOrders,
+      productionSeq: this.productionSeq,
+      abandonedCarts: this.abandonedCarts,
+      returnTickets: this.returnTickets,
+      returnSeq: this.returnSeq,
+      directQuotes: this.directQuotes,
+      quoteSeq: this.quoteSeq,
     };
   }
 

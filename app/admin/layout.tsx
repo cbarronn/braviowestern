@@ -31,6 +31,10 @@ import {
   Monitor,
   Clock,
   Wallet,
+  Store,
+  Factory,
+  RefreshCw,
+  QrCode,
 } from "lucide-react";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
 
@@ -57,6 +61,10 @@ const NAV_ITEMS = [
   { href: "/admin/inventory", label: "Matriz de Inventario", icon: Boxes },
   { href: "/admin/consignment", label: "Consignación & Socios", icon: Handshake },
   { href: "/admin/orders", label: "Pedidos & Envíos", icon: ShoppingBag },
+  { href: "/admin/pos", label: "Venta Directa (POS)", icon: Store },
+  { href: "/admin/production", label: "Taller & Costeo", icon: Factory },
+  { href: "/admin/postventa", label: "Carritos & Garantías", icon: RefreshCw },
+  { href: "/admin/labels", label: "Etiquetas QR & Resumen", icon: QrCode },
   { href: "/admin/settings/payments", label: "Métodos de Pago & SPEI", icon: CreditCard },
   { href: "/admin/customers", label: "Clientes", icon: Users },
   { href: "/admin/newsletter", label: "Newsletter & Envíos", icon: Mail },

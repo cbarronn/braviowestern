@@ -502,5 +502,110 @@ export interface ExpenseRecord {
   createdAt: string;
 }
 
+export interface ProductCosting {
+  sku: string;
+  leatherCost: number;
+  workshopCost: number;
+  packagingCost: number;
+  shippingCost: number;
+  otherCost: number;
+  updatedAt: string;
+}
+
+export type ProductionStage =
+  | "corte"
+  | "pespunte"
+  | "montado"
+  | "adorno"
+  | "terminado"
+  | "cancelado";
+
+export interface ProductionOrder {
+  id: string;
+  folio: string; // PRD-2026-0001
+  sku: string;
+  productName: string;
+  leatherType: string;
+  items: { size: string; qty: number }[];
+  totalPairs: number;
+  unitCost: number;
+  totalCost: number;
+  stage: ProductionStage;
+  workshopName: string;
+  promisedDate: string;
+  autoAddExpense: boolean;
+  kardexApplied: boolean;
+  expenseApplied: boolean;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+  completedAt?: string;
+}
+
+export interface AbandonedCart {
+  id: string;
+  visitorId: string;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  items: { sku: string; name: string; size: string; qty: number; price: number }[];
+  total: number;
+  status: "abandoned" | "contacted" | "recovered";
+  remindersSent: number;
+  lastReminderAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ReturnTicketType = "cambio_talla" | "devolucion" | "garantia";
+export type ReturnTicketStatus =
+  | "solicitado"
+  | "aprobado"
+  | "recibido"
+  | "completado"
+  | "rechazado";
+
+export interface ReturnWarrantyTicket {
+  id: string;
+  folio: string; // GAR-2026-0001
+  type: ReturnTicketType;
+  orderNumber: string;
+  customerName: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  sku: string;
+  productName: string;
+  originalSize: string;
+  requestedSize?: string;
+  reason: string;
+  status: ReturnTicketStatus;
+  returnTracking?: string;
+  replacementTracking?: string;
+  kardexApplied: boolean;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DirectQuote {
+  id: string;
+  folio: string; // COT-2026-0001
+  customerName: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  items: { sku: string; name: string; size: string; qty: number; unitPrice: number }[];
+  subtotal: number;
+  discount: number;
+  shipping: number;
+  total: number;
+  status: "borrador" | "enviada" | "convertida" | "expirada";
+  validUntil: string;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+
 
 

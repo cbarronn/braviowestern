@@ -30,6 +30,9 @@ export async function POST(req: NextRequest) {
       paymentMethod,
       paymentStatus: "pending",
     });
+    if (customer?.email) {
+      db.markCartRecoveredByEmail(customer.email);
+    }
     await db.flushPersist();
 
     // Check if any ordered size dropped to low stock (<= 2) or out of stock (0) -> alert operations
