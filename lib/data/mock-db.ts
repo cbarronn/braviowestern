@@ -520,6 +520,7 @@ class MockDatabase {
   private returnTickets: ReturnWarrantyTicket[] = [];
   private returnSeq = 1;
   private directQuotes: DirectQuote[] = [];
+  private orderSeq = 1;
   private quoteSeq = 1;
   private pageVisits: {
     visitId: string;
@@ -1138,10 +1139,12 @@ class MockDatabase {
   }
 
   createOrder(orderData: Omit<Order, "id" | "orderNumber" | "createdAt">): Order {
+    const year = new Date().getFullYear();
+    const nextOrderNumber = `PED-${year}-${String(this.orderSeq++).padStart(4, "0")}`;
     const newOrder: Order = {
       ...orderData,
       id: `ord-${Date.now()}`,
-      orderNumber: `BW-${Math.floor(100000 + Math.random() * 900000)}`,
+      orderNumber: nextOrderNumber,
       createdAt: new Date().toISOString(),
     };
     this.orders.unshift(newOrder);
@@ -3228,7 +3231,13 @@ class MockDatabase {
       (p) => p.sku.toUpperCase() === data.sku.trim().toUpperCase()
     );
     const year = new Date().getFullYear();
-    const folio = `GAR-${year}-${String(this.returnSeq++).padStart(4, "0")}`;
+    const prefix =
+      data.type === "cambio_talla"
+        ? "CAM"
+        : data.type === "devolucion"
+        ? "DEV"
+        : "GAR";
+    const folio = `${prefix}-${year}-${String(this.returnSeq++).padStart(4, "0")}`;
     const now = new Date().toISOString();
     const ticket: ReturnWarrantyTicket = {
       id: `ret-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -3482,6 +3491,7 @@ class MockDatabase {
     if (Array.isArray(snap.returnTickets)) this.returnTickets = snap.returnTickets;
     if (typeof snap.returnSeq === "number" && snap.returnSeq > 0) this.returnSeq = snap.returnSeq;
     if (Array.isArray(snap.directQuotes)) this.directQuotes = snap.directQuotes;
+    if (typeof snap.orderSeq === "number" && snap.orderSeq > 0) this.orderSeq = snap.orderSeq;
     if (typeof snap.quoteSeq === "number" && snap.quoteSeq > 0) this.quoteSeq = snap.quoteSeq;
   }
 
@@ -3656,6 +3666,7 @@ class MockDatabase {
       returnTickets: this.returnTickets,
       returnSeq: this.returnSeq,
       directQuotes: this.directQuotes,
+      orderSeq: this.orderSeq,
       quoteSeq: this.quoteSeq,
     };
   }

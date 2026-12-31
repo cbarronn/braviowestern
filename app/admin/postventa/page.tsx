@@ -11,6 +11,7 @@ import {
   AlertCircle,
   Plus,
   X,
+  Printer,
 } from "lucide-react";
 import {
   AbandonedCart,
@@ -21,6 +22,7 @@ import {
   ReturnWarrantyTicket,
 } from "@/lib/types";
 import ModelSearchPicker from "@/components/admin/ModelSearchPicker";
+import { printReturnWarrantyPdf } from "@/lib/print/pdf-formats";
 
 export default function AdminPostventaPage() {
   const [tab, setTab] = useState<"carts" | "returns">("carts");
@@ -436,6 +438,14 @@ export default function AdminPostventaPage() {
                           <option value="completado">Completado (Aplica Kárdex)</option>
                           <option value="rechazado">Rechazado</option>
                         </select>
+                        <button
+                          type="button"
+                          onClick={() => printReturnWarrantyPdf(t)}
+                          className="px-2 py-1 bg-[#FAF5F5] hover:bg-[#5E1C23] hover:text-white border border-[#5E1C23]/40 text-[#5E1C23] text-[10px] font-bold uppercase rounded-sm inline-flex items-center gap-1 transition-colors"
+                          title="Imprimir Formato de Cambio / Devolución / Garantía en PDF"
+                        >
+                          <Printer size={11} /> PDF
+                        </button>
                         {t.kardexApplied && (
                           <span className="text-[10px] text-emerald-700 font-bold">✓ Kárdex</span>
                         )}

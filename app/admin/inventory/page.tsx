@@ -13,10 +13,12 @@ import {
   Download,
   ArrowUpRight,
   ArrowDownRight,
+  Printer,
 } from "lucide-react";
 import { InventoryRecord, KardexEntry, KardexMovementType } from "@/lib/types";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
 import ModelSearchPicker from "@/components/admin/ModelSearchPicker";
+import { printKardexMovementPdf } from "@/lib/print/pdf-formats";
 
 const ALL_SIZES = [
   "22", "22.5", "23", "23.5", "24", "24.5",
@@ -662,12 +664,13 @@ export default function AdminInventoryPage() {
                   <th className="p-3 text-center">Saldo Final</th>
                   <th className="p-3">Referencia & Motivo</th>
                   <th className="p-3">Usuario</th>
+                  <th className="p-3 text-right">PDF</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#B1C7D4]/20 text-[#605246]">
                 {filteredKardex.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-10 text-center text-xs text-[#849AAD]">
+                    <td colSpan={9} className="p-10 text-center text-xs text-[#849AAD]">
                       Aún no hay movimientos registrados en el Kárdex. Haz clic en cualquier talla de la matriz o usa <strong>Registrar Movimiento</strong>.
                     </td>
                   </tr>
@@ -733,6 +736,16 @@ export default function AdminInventoryPage() {
                         </td>
                         <td className="p-3 text-[11px] text-[#849AAD] whitespace-nowrap">
                           {k.user}
+                        </td>
+                        <td className="p-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => printKardexMovementPdf(k)}
+                            className="px-2 py-1 bg-[#FAF5F5] hover:bg-[#5E1C23] hover:text-white border border-[#5E1C23]/40 text-[#5E1C23] text-[10px] font-bold uppercase rounded-sm inline-flex items-center gap-1 transition-colors"
+                            title="Imprimir Vale de Almacén en PDF"
+                          >
+                            <Printer size={11} /> PDF
+                          </button>
                         </td>
                       </tr>
                     );

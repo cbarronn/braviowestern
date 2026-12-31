@@ -17,6 +17,7 @@ import {
 import { Customer, DirectQuote, Product } from "@/lib/types";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
 import ModelSearchPicker from "@/components/admin/ModelSearchPicker";
+import { printQuotePdf } from "@/lib/print/pdf-formats";
 
 interface CartLine {
   sku: string;
@@ -621,6 +622,14 @@ export default function AdminPosPage() {
                     </td>
                     <td className="p-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => printQuotePdf(q)}
+                          className="px-2 py-1 bg-[#FAF5F5] hover:bg-[#5E1C23] hover:text-white text-[#5E1C23] border border-[#5E1C23]/40 rounded text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                          title="Imprimir / Guardar Cotización en PDF"
+                        >
+                          <Printer size={11} /> PDF
+                        </button>
                         <a
                           href={buildWhatsappLink(q)}
                           target="_blank"

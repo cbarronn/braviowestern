@@ -13,9 +13,11 @@ import {
   Factory,
   ArrowRight,
   Search,
+  Printer,
 } from "lucide-react";
 import { Product, ProductionOrder, ProductionStage } from "@/lib/types";
 import ModelSearchPicker from "@/components/admin/ModelSearchPicker";
+import { printProductionOrderPdf } from "@/lib/print/pdf-formats";
 
 interface CostingRow {
   sku: string;
@@ -356,20 +358,30 @@ export default function AdminProductionPage() {
                         </span>
                       </td>
                       <td className="p-3.5 text-right whitespace-nowrap">
-                        {nextStage ? (
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleStageChange(o.id, nextStage)}
-                            className="px-3 py-1.5 bg-[#5E1C23] hover:bg-[#47151a] text-white text-[10px] font-bold uppercase rounded-sm inline-flex items-center gap-1"
+                            onClick={() => printProductionOrderPdf(o)}
+                            className="px-2.5 py-1.5 bg-[#FAF5F5] hover:bg-[#5E1C23] hover:text-white border border-[#5E1C23]/40 text-[#5E1C23] text-[10px] font-bold uppercase rounded-sm inline-flex items-center gap-1 transition-colors"
+                            title="Imprimir Orden de Producción en PDF"
                           >
-                            <span>Pasar a {nextStage}</span>
-                            <ArrowRight size={11} />
+                            <Printer size={11} /> PDF
                           </button>
-                        ) : (
-                          <span className="text-[10px] text-emerald-700 font-bold uppercase">
-                            {o.kardexApplied ? "✓ En Kárdex" : o.stage}
-                          </span>
-                        )}
+                          {nextStage ? (
+                            <button
+                              type="button"
+                              onClick={() => handleStageChange(o.id, nextStage)}
+                              className="px-3 py-1.5 bg-[#5E1C23] hover:bg-[#47151a] text-white text-[10px] font-bold uppercase rounded-sm inline-flex items-center gap-1"
+                            >
+                              <span>Pasar a {nextStage}</span>
+                              <ArrowRight size={11} />
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-emerald-700 font-bold uppercase">
+                              {o.kardexApplied ? "✓ En Kárdex" : o.stage}
+                            </span>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

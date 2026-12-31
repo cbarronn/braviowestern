@@ -14,6 +14,7 @@ import {
   Check,
 } from "lucide-react";
 import { Order } from "@/lib/types";
+import { printOrderPdf } from "@/lib/print/pdf-formats";
 import { CruzDeHierro } from "@/components/ui/BravioLogo";
 
 const STATUS_LABELS: Record<Order["status"], { label: string; badge: string }> = {
@@ -331,8 +332,8 @@ export default function AdminOrdersPage() {
               <div className="flex flex-wrap items-center gap-2 print:hidden">
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-white hover:bg-[#F4F7F9] border border-[#B1C7D4] text-[10px] font-bold uppercase inline-flex items-center gap-1.5"
+                  onClick={() => printOrderPdf(selectedOrder)}
+                  className="px-3 py-1.5 bg-[#FAF5F5] hover:bg-[#5E1C23] hover:text-white border border-[#5E1C23]/40 text-[#5E1C23] text-[10px] font-bold uppercase inline-flex items-center gap-1.5 transition-colors"
                 >
                   <Printer size={13} />
                   <span>Imprimir / PDF</span>

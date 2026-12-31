@@ -104,6 +104,7 @@ export interface PersistedDbSnapshot {
   returnTickets?: any[];
   returnSeq?: number;
   directQuotes?: any[];
+  orderSeq?: number;
   quoteSeq?: number;
 }
 
