@@ -7,7 +7,6 @@ import {
   ArrowRight,
   TrendingUp,
   Boxes,
-  ShieldCheck,
   Store,
   Wallet,
   Users,
@@ -23,7 +22,6 @@ export default async function AdminDashboardPage() {
   const products = db.getProducts();
   const inventory = db.getInventory();
   const customers = db.getCustomers();
-  const auditLogs = db.getAuditLogs().slice(0, 5);
   const financial = db.getFinancialBalance("all");
   const reports = db.getCommercialReports();
   const consignmentRecords = db.getConsignmentRecords();
@@ -311,35 +309,6 @@ export default async function AdminDashboardPage() {
               <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
             </div>
           </Link>
-        </div>
-      </div>
-
-      {/* Audit & Activity */}
-      <div className="bg-white border border-[#B1C7D4]/60 p-5 rounded shadow-xs">
-        <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-[#B1C7D4]/30">
-          <div className="flex items-center gap-2">
-            <ShieldCheck size={16} className="text-[#5E1C23]" />
-            <h3 className="font-archivo text-xs uppercase text-[#605246]">
-              Actividad Reciente de Auditoría
-            </h3>
-          </div>
-          <Link href="/admin/audit" className="text-[11px] text-[#5E1C23] font-bold hover:underline">
-            Ver registro completo →
-          </Link>
-        </div>
-
-        <div className="divide-y divide-[#B1C7D4]/20 text-xs">
-          {auditLogs.map((log) => (
-            <div key={log.id} className="py-2 flex items-center justify-between gap-2">
-              <div className="truncate">
-                <span className="font-bold text-[#605246]">{log.action}</span>
-                <span className="text-[#849AAD] ml-2">por {log.userEmail || log.user}</span>
-              </div>
-              <span className="text-[#849AAD] text-[10px] font-mono flex-shrink-0">
-                {new Date(log.timestamp).toLocaleTimeString("es-MX")}
-              </span>
-            </div>
-          ))}
         </div>
       </div>
     </div>
