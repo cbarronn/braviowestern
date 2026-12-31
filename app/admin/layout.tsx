@@ -78,20 +78,9 @@ interface NavGroup {
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    id: "reportes",
-    label: "Solo Reportes",
-    badge: "BI",
-    items: [
-      { href: "/admin/reports", label: "Centro de Reportes", icon: FileBarChart2, matchPath: "/admin/reports" },
-      { href: "/admin/reports?tab=trafico", label: "Tráfico & Visitas Web", icon: Eye, matchPath: "/admin/reports?tab=trafico" },
-      { href: "/admin/reports?tab=intereses", label: "Interés por Modelo", icon: Sparkles, matchPath: "/admin/reports?tab=intereses" },
-      { href: "/admin/finance", label: "Gastos & Balance P&L", icon: Wallet, matchPath: "/admin/finance" },
-      { href: "/admin/labels?tab=digest", label: "Resumen Semanal Correo", icon: Mail, matchPath: "/admin/labels?tab=digest" },
-    ],
-  },
-  {
     id: "ventas",
     label: "Ventas & Clientes",
+    badge: "PRINCIPAL",
     items: [
       { href: "/admin/pos", label: "Venta Directa (POS)", icon: Store },
       { href: "/admin/orders", label: "Pedidos & Envíos", icon: ShoppingBag },
@@ -133,6 +122,18 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/admin/audit", label: "Seguridad & Auditoría", icon: ShieldAlert },
     ],
   },
+  {
+    id: "reportes",
+    label: "Solo Reportes",
+    badge: "BI",
+    items: [
+      { href: "/admin/reports", label: "Centro de Reportes", icon: FileBarChart2, matchPath: "/admin/reports" },
+      { href: "/admin/reports?tab=trafico", label: "Tráfico & Visitas Web", icon: Eye, matchPath: "/admin/reports?tab=trafico" },
+      { href: "/admin/reports?tab=intereses", label: "Interés por Modelo", icon: Sparkles, matchPath: "/admin/reports?tab=intereses" },
+      { href: "/admin/finance", label: "Gastos & Balance P&L", icon: Wallet, matchPath: "/admin/finance" },
+      { href: "/admin/labels?tab=digest", label: "Resumen Semanal Correo", icon: Mail, matchPath: "/admin/labels?tab=digest" },
+    ],
+  },
 ];
 
 function findGroupForPath(pathname: string): string {
@@ -141,7 +142,7 @@ function findGroupForPath(pathname: string): string {
       return group.id;
     }
   }
-  return "reportes";
+  return "ventas";
 }
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
