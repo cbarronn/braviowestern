@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { put } from "@vercel/blob";
-import { getBlobToken } from "@/lib/db/persistence";
+import { isBlobConfigured, getBlobAuthOptions } from "@/lib/db/persistence";
 import fs from "fs/promises";
 import path from "path";
 
@@ -62,13 +62,12 @@ export async function POST(req: NextRequest) {
       const arrayBuffer = await file.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
 
-      // 1. Prefer Vercel Blob in production when configured
-      const blobToken = getBlobToken();
-      if (blobToken) {
+      // 1. Prefer Vercel Blob in production when configured (OIDC BLOB_STORE_ID or BLOB_READ_WRITE_TOKEN)
+      if (isBlobConfigured()) {
         const blob = await put(`products/${filename}`, buffer, {
           access: "public",
           contentType: file.type || "image/jpeg",
-          token: blobToken,
+          ...getBlobAuthOptions(),
         });
         uploadedUrls.push(blob.url);
         continue;

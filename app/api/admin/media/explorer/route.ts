@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
 import { list } from "@vercel/blob";
+import { isBlobConfigured, getBlobAuthOptions } from "@/lib/db/persistence";
 import { db } from "@/lib/data/mock-db";
 
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif", ".svg", ".gif"]);
@@ -91,9 +92,9 @@ export async function GET(req: NextRequest) {
     // Special virtual folder for Vercel Blob uploads
     if (relPath === "cloud-uploads") {
       const cloudFiles: ExplorerFile[] = [];
-      if (process.env.BLOB_READ_WRITE_TOKEN) {
+      if (isBlobConfigured()) {
         try {
-          const { blobs } = await list({ prefix: "products/" });
+          const { blobs } = await list({ prefix: "products/", ...getBlobAuthOptions() });
           for (const b of blobs) {
             cloudFiles.push({
               name: path.basename(b.pathname),
@@ -111,7 +112,7 @@ export async function GET(req: NextRequest) {
         currentPath: relPath,
         folders: [],
         files: cloudFiles,
-        hasCloudStorage: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
+        hasCloudStorage: isBlobConfigured(),
       });
     }
 
@@ -180,7 +181,7 @@ export async function GET(req: NextRequest) {
       currentPath: relPath,
       folders,
       files,
-      hasCloudStorage: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
+      hasCloudStorage: isBlobConfigured(),
     });
   } catch (error: any) {
     console.error("Explorer error:", error);

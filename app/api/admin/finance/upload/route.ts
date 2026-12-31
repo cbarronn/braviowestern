@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { put } from "@vercel/blob";
 import { getAdminSession } from "@/lib/auth/admin-auth";
-import { getBlobToken } from "@/lib/db/persistence";
+import { isBlobConfigured, getBlobAuthOptions } from "@/lib/db/persistence";
 import fs from "fs/promises";
 import path from "path";
 
@@ -74,12 +74,11 @@ export async function POST(req: NextRequest) {
           : "application/octet-stream");
 
       let finalUrl = "";
-      const blobToken = getBlobToken();
-      if (blobToken) {
+      if (isBlobConfigured()) {
         const blob = await put(`expenses/${filename}`, buffer, {
           access: "public",
           contentType,
-          token: blobToken,
+          ...getBlobAuthOptions(),
         });
         finalUrl = blob.url;
       } else {

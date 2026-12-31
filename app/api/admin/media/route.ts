@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/data/mock-db";
-import { migrateDataUrlToBlob, getBlobToken, getStorageStatus } from "@/lib/db/persistence";
+import { migrateDataUrlToBlob, isBlobConfigured, getStorageStatus } from "@/lib/db/persistence";
 import { VirtualFolder } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   await db.refreshFromStorage(true);
 
   // Auto-migrate any legacy embedded base64 images to real Vercel Blob URLs so payloads stay tiny & fast
-  if (getBlobToken()) {
+  if (isBlobConfigured()) {
     const allItems = db.getMedia();
     let migrated = false;
     for (const item of allItems) {

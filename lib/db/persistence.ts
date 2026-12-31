@@ -18,26 +18,53 @@ export interface StorageStatus {
 let lastStorageMode: StorageStatus["lastMode"] = "unknown";
 let lastStorageError: string | null = null;
 
-export function getBlobTokenInfo(): { token?: string; varName: string | null } {
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
-    return { token: process.env.BLOB_READ_WRITE_TOKEN.trim(), varName: "BLOB_READ_WRITE_TOKEN" };
+export function getBlobTokenInfo(): {
+  configured: boolean;
+  token?: string;
+  varName: string | null;
+  authMode: "oidc" | "token" | "none";
+} {
+  if (process.env.BLOB_READ_WRITE_TOKEN && process.env.BLOB_READ_WRITE_TOKEN.trim().length > 10) {
+    return {
+      configured: true,
+      token: process.env.BLOB_READ_WRITE_TOKEN.trim(),
+      varName: "BLOB_READ_WRITE_TOKEN",
+      authMode: "token",
+    };
   }
   for (const [k, v] of Object.entries(process.env)) {
     if (k.endsWith("_READ_WRITE_TOKEN") && v && v.trim().length > 10) {
-      return { token: v.trim(), varName: k };
+      return { configured: true, token: v.trim(), varName: k, authMode: "token" };
     }
   }
-  return { token: undefined, varName: null };
+  if (process.env.BLOB_STORE_ID && process.env.BLOB_STORE_ID.trim().length > 4) {
+    return {
+      configured: true,
+      token: undefined,
+      varName: "BLOB_STORE_ID (OIDC)",
+      authMode: "oidc",
+    };
+  }
+  return { configured: false, token: undefined, varName: null, authMode: "none" };
+}
+
+export function isBlobConfigured(): boolean {
+  return getBlobTokenInfo().configured;
 }
 
 export function getBlobToken(): string | undefined {
   return getBlobTokenInfo().token;
 }
 
+export function getBlobAuthOptions(): { token?: string } {
+  const { token } = getBlobTokenInfo();
+  return token ? { token } : {};
+}
+
 export function getStorageStatus(): StorageStatus {
-  const { token, varName } = getBlobTokenInfo();
+  const { configured, varName } = getBlobTokenInfo();
   return {
-    hasBlobToken: Boolean(token),
+    hasBlobToken: configured,
     tokenVarName: varName,
     lastMode: lastStorageMode,
     lastError: lastStorageError,
@@ -86,12 +113,12 @@ export function loadLocalSnapshotSync(): PersistedDbSnapshot | null {
 }
 
 export async function loadCloudSnapshot(): Promise<PersistedDbSnapshot | null> {
-  const token = getBlobToken();
-  if (!token) return null;
+  if (!isBlobConfigured()) return null;
+  const auth = getBlobAuthOptions();
   try {
-    const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20, token });
+    const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20, ...auth });
     if (!blobs || blobs.length === 0) {
-      const legacy = await list({ prefix: "state/bravio-db.json", limit: 1, token });
+      const legacy = await list({ prefix: "state/bravio-db.json", limit: 1, ...auth });
       const legacyBlob = legacy.blobs?.[0];
       if (!legacyBlob?.url) return null;
       const res = await fetch(`${legacyBlob.url}?t=${Date.now()}`, { cache: "no-store" });
@@ -108,7 +135,8 @@ export async function loadCloudSnapshot(): Promise<PersistedDbSnapshot | null> {
     const res = await fetch(`${latest.url}?t=${Date.now()}`, { cache: "no-store" });
     if (!res.ok) return null;
     return (await res.json()) as PersistedDbSnapshot;
-  } catch (err) {
+  } catch (err: any) {
+    lastStorageError = err?.message || String(err);
     console.error("Cloud state hydrate error:", err);
     return null;
   }
@@ -116,10 +144,10 @@ export async function loadCloudSnapshot(): Promise<PersistedDbSnapshot | null> {
 
 export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<void> {
   const payload = JSON.stringify(snapshot);
-  const token = getBlobToken();
 
-  // 1. Production cloud persistence via Vercel Blob (cache-proof timestamped snapshot)
-  if (token) {
+  // 1. Production cloud persistence via Vercel Blob (OIDC BLOB_STORE_ID or BLOB_READ_WRITE_TOKEN)
+  if (isBlobConfigured()) {
+    const auth = getBlobAuthOptions();
     try {
       const key = `${BLOB_STATE_PREFIX}${Date.now()}.json`;
       await put(key, payload, {
@@ -127,19 +155,19 @@ export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<vo
         addRandomSuffix: false,
         cacheControlMaxAge: 0,
         contentType: "application/json",
-        token,
+        ...auth,
       });
       lastStorageMode = "vercel_blob";
       lastStorageError = null;
 
       try {
-        const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20, token });
+        const { blobs } = await list({ prefix: BLOB_STATE_PREFIX, limit: 20, ...auth });
         if (blobs.length > 2) {
           const sorted = [...blobs].sort(
             (a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime()
           );
           const toDelete = sorted.slice(2).map((b) => b.url);
-          if (toDelete.length > 0) await del(toDelete, { token });
+          if (toDelete.length > 0) await del(toDelete, auth);
         }
       } catch {}
       return;
@@ -169,8 +197,8 @@ export async function persistSnapshot(snapshot: PersistedDbSnapshot): Promise<vo
 }
 
 export async function migrateDataUrlToBlob(dataUrl: string, prefix = "media"): Promise<string> {
-  const token = getBlobToken();
-  if (!token || !dataUrl.startsWith("data:")) return dataUrl;
+  if (!isBlobConfigured() || !dataUrl.startsWith("data:")) return dataUrl;
+  const auth = getBlobAuthOptions();
   try {
     const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
     if (!match) return dataUrl;
@@ -190,7 +218,7 @@ export async function migrateDataUrlToBlob(dataUrl: string, prefix = "media"): P
     const blob = await put(key, buffer, {
       access: "public",
       contentType: mime,
-      token,
+      ...auth,
     });
     return blob.url;
   } catch (err) {
@@ -200,10 +228,10 @@ export async function migrateDataUrlToBlob(dataUrl: string, prefix = "media"): P
 }
 
 export async function loadPresenceCloud(): Promise<any[] | null> {
-  const token = getBlobToken();
-  if (!token) return null;
+  if (!isBlobConfigured()) return null;
+  const auth = getBlobAuthOptions();
   try {
-    const { blobs } = await list({ prefix: BLOB_PRESENCE_KEY, limit: 1, token });
+    const { blobs } = await list({ prefix: BLOB_PRESENCE_KEY, limit: 1, ...auth });
     const latest = blobs?.[0];
     if (!latest?.url) return null;
     const res = await fetch(`${latest.url}?t=${Date.now()}`, { cache: "no-store" });
@@ -216,15 +244,16 @@ export async function loadPresenceCloud(): Promise<any[] | null> {
 }
 
 export async function persistPresenceCloud(entries: any[]): Promise<void> {
-  const token = getBlobToken();
-  if (!token) return;
+  if (!isBlobConfigured()) return;
+  const auth = getBlobAuthOptions();
   try {
     await put(BLOB_PRESENCE_KEY, JSON.stringify(entries), {
       access: "public",
       addRandomSuffix: false,
+      allowOverwrite: true,
       cacheControlMaxAge: 0,
       contentType: "application/json",
-      token,
+      ...auth,
     });
   } catch {
     // ignore presence write error

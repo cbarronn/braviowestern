@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import {
-  getBlobToken,
+  isBlobConfigured,
   loadLocalSnapshotSync,
   loadCloudSnapshot,
   persistSnapshot,
@@ -2243,7 +2243,7 @@ class MockDatabase {
           pageViews,
           avgDuration,
           bounceRate: `${bounceRateNum.toFixed(1)}%`,
-          storageMode: getBlobToken() ? "vercel_blob" : "container_local",
+          storageMode: isBlobConfigured() ? "vercel_blob" : "container_local",
           deviceDistribution: [
             { device: "Móvil (Smartphones)", percentage: pct(devCounts.mobile) },
             { device: "Computadora de Escritorio", percentage: pct(devCounts.desktop) },
@@ -2558,7 +2558,7 @@ class MockDatabase {
     if (local) {
       this.applySnapshot(local);
     }
-    if (getBlobToken()) {
+    if (isBlobConfigured()) {
       this.hydrateFromCloud().catch(() => {});
     }
   }
@@ -2967,7 +2967,7 @@ class MockDatabase {
   }
 
   async hydrateFromCloud(): Promise<void> {
-    if (this.hydratedFromCloud || !getBlobToken()) return;
+    if (this.hydratedFromCloud || !isBlobConfigured()) return;
     this.hydratedFromCloud = true;
     const cloud = await loadCloudSnapshot();
     if (cloud) {
@@ -2990,7 +2990,7 @@ class MockDatabase {
 
     this.refreshInFlight = (async () => {
       try {
-        if (getBlobToken()) {
+        if (isBlobConfigured()) {
           const cloud = await loadCloudSnapshot();
           if (cloud) {
             this.applySnapshot(cloud);
@@ -3069,7 +3069,7 @@ class MockDatabase {
       this.persistTimer = null;
     }
     // Merge append-only visits/interactions/presence from cloud without overwriting freshly mutated users/passwords/expenses
-    if (getBlobToken()) {
+    if (isBlobConfigured()) {
       try {
         const cloud = await loadCloudSnapshot();
         if (cloud) {
