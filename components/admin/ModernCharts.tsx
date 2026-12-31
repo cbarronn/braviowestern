@@ -11,8 +11,13 @@ import {
   Handshake,
   Eye,
   TrendingUp,
+  Activity,
+  Flame,
+  Factory,
+  Filter,
+  CreditCard,
 } from "lucide-react";
-import { InventoryRecord, Order } from "@/lib/types";
+import { InventoryRecord, Order, ProductionOrder } from "@/lib/types";
 
 export interface MonthlyFinancePoint {
   month: string;
@@ -46,6 +51,17 @@ export interface ConsignmentDashboardSummary {
   activePartners: number;
 }
 
+export interface DashboardExtraAnalytics {
+  netMarginPercent: number;
+  inStockModelsPercent: number;
+  totalProductViews: number;
+  totalAddToCarts: number;
+  heatmap: number[][]; // 7 days (Lun..Dom) x 4 slots (Mañana, Mediodía, Tarde, Noche)
+  productionOrders: ProductionOrder[];
+  abandonedCartsCount: number;
+  openTicketsCount: number;
+}
+
 interface ModernChartsProps {
   orders?: Order[];
   inventory?: InventoryRecord[];
@@ -59,9 +75,57 @@ interface ModernChartsProps {
     pageViews: number;
     avgDuration: string;
   };
+  extra?: DashboardExtraAnalytics;
 }
 
 const CHART_SIZES = ["25", "25.5", "26", "26.5", "27", "27.5", "28", "28.5", "29", "29.5", "30"];
+const HEATMAP_DAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const HEATMAP_SLOTS = ["06-12h", "12-16h", "16-20h", "20-00h"];
+
+function RadialGauge({
+  label,
+  value,
+  sublabel,
+  color,
+}: {
+  label: string;
+  value: number;
+  sublabel: string;
+  color: string;
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(value)));
+  const r = 34;
+  const circ = 2 * Math.PI * r;
+  const dash = (clamped / 100) * circ;
+
+  return (
+    <div className="flex items-center gap-4 p-3.5 bg-[#FAFBFD] border border-[#B1C7D4]/50 rounded-md">
+      <div className="relative w-20 h-20 flex-shrink-0">
+        <svg viewBox="0 0 84 84" className="w-full h-full -rotate-90">
+          <circle cx="42" cy="42" r={r} fill="none" stroke="#E5ECF2" strokeWidth="8" />
+          <circle
+            cx="42"
+            cy="42"
+            r={r}
+            fill="none"
+            stroke={color}
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={`${dash} ${circ}`}
+            className="transition-all duration-700"
+          />
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="font-archivo text-base text-[#605246]">{clamped}%</span>
+        </div>
+      </div>
+      <div className="min-w-0">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-[#849AAD]">{label}</div>
+        <div className="text-xs font-bold text-[#605246] mt-0.5 leading-snug">{sublabel}</div>
+      </div>
+    </div>
+  );
+}
 
 export default function ModernCharts({
   orders = [],
@@ -71,6 +135,7 @@ export default function ModernCharts({
   topProductsInterest = [],
   consignmentSummary,
   trafficSummary,
+  extra,
 }: ModernChartsProps) {
   const [period, setPeriod] = useState<"7d" | "30d" | "2026">("7d");
   const [hoveredPoint, setHoveredPoint] = useState<number | null>(null);
@@ -80,50 +145,35 @@ export default function ModernCharts({
   const totalOrdersCount = activeOrders.length;
   const totalRevenue = activeOrders.reduce((acc, o) => acc + o.total, 0);
 
-  // 1. DYNAMIC TIMELINE DATA COMPUTED STRICTLY FROM REAL ORDERS
+  // 1. REVENUE TIMELINE FROM REAL ORDERS
   const dayNames = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
   const last7Days = dayNames.map((d) => ({ label: d, revenue: 0, orders: 0 }));
-
   const last30Days = [
     { label: "Sem 1", revenue: 0, orders: 0 },
     { label: "Sem 2", revenue: 0, orders: 0 },
     { label: "Sem 3", revenue: 0, orders: 0 },
     { label: "Sem 4", revenue: 0, orders: 0 },
   ];
-
   const year2026Months = [
-    { label: "Ene", revenue: 0, orders: 0 },
-    { label: "Feb", revenue: 0, orders: 0 },
-    { label: "Mar", revenue: 0, orders: 0 },
-    { label: "Abr", revenue: 0, orders: 0 },
-    { label: "May", revenue: 0, orders: 0 },
-    { label: "Jun", revenue: 0, orders: 0 },
-    { label: "Jul", revenue: 0, orders: 0 },
-    { label: "Ago", revenue: 0, orders: 0 },
-    { label: "Sep", revenue: 0, orders: 0 },
-    { label: "Oct", revenue: 0, orders: 0 },
-    { label: "Nov", revenue: 0, orders: 0 },
-    { label: "Dic", revenue: 0, orders: 0 },
-  ];
+    "Ene", "Feb", "Mar", "Abr", "May", "Jun",
+    "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
+  ].map((label) => ({ label, revenue: 0, orders: 0 }));
 
   const nowMs = Date.now();
   activeOrders.forEach((o) => {
     const orderDate = new Date(o.createdAt);
     if (Number.isNaN(orderDate.getTime())) return;
-
     const dayIdx = (orderDate.getDay() + 6) % 7;
     if (last7Days[dayIdx]) {
       last7Days[dayIdx].revenue += o.total;
       last7Days[dayIdx].orders += 1;
     }
-
     const daysAgo = Math.floor((nowMs - orderDate.getTime()) / 86_400_000);
     if (daysAgo >= 0 && daysAgo < 28) {
       const weekBucket = Math.max(0, Math.min(3, 3 - Math.floor(daysAgo / 7)));
       last30Days[weekBucket].revenue += o.total;
       last30Days[weekBucket].orders += 1;
     }
-
     const monthIdx = orderDate.getMonth();
     if (year2026Months[monthIdx]) {
       year2026Months[monthIdx].revenue += o.total;
@@ -131,15 +181,14 @@ export default function ModernCharts({
     }
   });
 
-  const timelineMap = { "7d": last7Days, "30d": last30Days, "2026": year2026Months };
-  const currentData = timelineMap[period];
+  const currentData = { "7d": last7Days, "30d": last30Days, "2026": year2026Months }[period];
   const maxDataRevenue = Math.max(...currentData.map((d) => d.revenue));
   const maxRevenue = maxDataRevenue > 0 ? maxDataRevenue : 10000;
 
   const svgWidth = 700;
-  const svgHeight = 220;
+  const svgHeight = 215;
   const paddingX = 44;
-  const paddingY = 26;
+  const paddingY = 24;
   const chartW = svgWidth - paddingX * 2;
   const chartH = svgHeight - paddingY * 2;
 
@@ -159,14 +208,12 @@ export default function ModernCharts({
     const cp2x = prev.x + (p.x - prev.x) / 2;
     return `${acc} C ${cp1x} ${prev.y}, ${cp2x} ${p.y}, ${p.x} ${p.y}`;
   }, "");
-
   const areaD = `${pathD} L ${points[points.length - 1].x} ${paddingY + chartH} L ${points[0].x} ${paddingY + chartH} Z`;
 
-  // 2. DYNAMIC LEATHER DISTRIBUTION FROM REAL ORDERS
+  // 2. LEATHER DISTRIBUTION FROM REAL ORDERS
   let gamuzaRev = 0;
   let vacunoRev = 0;
   let exoticosRev = 0;
-
   activeOrders.forEach((o) => {
     (o.items || []).forEach((item) => {
       const name = (item.name || "").toLowerCase();
@@ -200,7 +247,18 @@ export default function ModernCharts({
     { name: "Pieles Exóticas", percentage: exoticosPct, revenue: exoticosRev, color: "#5E1C23", models: "Alligator / Pitón / Caimán" },
   ];
 
-  // 3. 100% REAL STOCK BY SIZE FROM INVENTORY
+  // 3. PAYMENT CHANNELS SPLIT
+  const mpTotal = activeOrders.filter((o) => o.paymentMethod === "mercadopago").reduce((a, o) => a + o.total, 0);
+  const speiTotal = activeOrders.filter((o) => o.paymentMethod === "transferencia").reduce((a, o) => a + o.total, 0);
+  const cardTotal = activeOrders.filter((o) => o.paymentMethod === "tarjeta").reduce((a, o) => a + o.total, 0);
+  const paySum = mpTotal + speiTotal + cardTotal || 1;
+  const paymentChannels = [
+    { label: "Mercado Pago", amount: mpTotal, pct: totalRevenue > 0 ? Math.round((mpTotal / paySum) * 100) : 0, color: "#009EE3" },
+    { label: "Transferencia SPEI", amount: speiTotal, pct: totalRevenue > 0 ? Math.round((speiTotal / paySum) * 100) : 0, color: "#5E1C23" },
+    { label: "Tarjeta / POS", amount: cardTotal, pct: totalRevenue > 0 ? Math.round((cardTotal / paySum) * 100) : 0, color: "#605246" },
+  ];
+
+  // 4. REAL STOCK BY SIZE
   const sizeStockData = CHART_SIZES.map((sz) => {
     let stock = 0;
     inventory.forEach((rec) => {
@@ -212,14 +270,13 @@ export default function ModernCharts({
   });
   const maxSizeStock = Math.max(...sizeStockData.map((s) => s.stock), 10);
 
-  // 4. REAL ORDER STATUS FUNNEL
+  // 5. ORDER STATUS FUNNEL
   const statusBuckets = [
-    { id: "pending", label: "Pendiente Pago", color: "#D97706", count: 0 },
+    { id: "pending_payment", label: "Pendiente Pago", color: "#D97706", count: 0 },
     { id: "paid", label: "Pagado", color: "#059669", count: 0 },
     { id: "preparing", label: "En Taller / Empaque", color: "#2563EB", count: 0 },
     { id: "shipped", label: "Enviado", color: "#7C3AED", count: 0 },
     { id: "delivered", label: "Entregado", color: "#5E1C23", count: 0 },
-    { id: "cancelled", label: "Cancelado", color: "#94A3B8", count: 0 },
   ];
   orders.forEach((o) => {
     const bucket = statusBuckets.find((b) => b.id === o.status);
@@ -227,28 +284,104 @@ export default function ModernCharts({
   });
   const maxStatusCount = Math.max(...statusBuckets.map((b) => b.count), 1);
 
-  // 5. REAL FINANCIAL BALANCE (LAST 6 MONTHS)
-  const financeMax = Math.max(
-    ...financialSeries.flatMap((m) => [m.income, m.expenses]),
-    1000
-  );
+  // 6. FINANCIAL SERIES
+  const financeMax = Math.max(...financialSeries.flatMap((m) => [m.income, m.expenses]), 1000);
   const totalPeriodIncome = financialSeries.reduce((a, m) => a + m.income, 0);
   const totalPeriodExpenses = financialSeries.reduce((a, m) => a + m.expenses, 0);
 
-  // 6. TOP INTEREST MODELS
-  const topInterest = topProductsInterest.slice(0, 5);
-  const maxInterestViews = Math.max(...topInterest.map((p) => p.views), 1);
+  // 7. CONVERSION FUNNEL (REAL)
+  const funnelVisitors = trafficSummary?.uniqueVisitors || 0;
+  const funnelProductViews = extra?.totalProductViews || 0;
+  const funnelAddToCart = extra?.totalAddToCarts || 0;
+  const funnelOrders = totalOrdersCount;
+  const funnelBase = Math.max(funnelVisitors, funnelProductViews, funnelAddToCart, funnelOrders, 1);
+  const funnelSteps = [
+    { label: "Visitantes Únicos", value: funnelVisitors, color: "#605246" },
+    { label: "Vistas a Modelos", value: funnelProductViews, color: "#849AAD" },
+    { label: "Agregados al Carrito", value: funnelAddToCart, color: "#B45309" },
+    { label: "Pedidos Confirmados", value: funnelOrders, color: "#5E1C23" },
+  ];
 
-  // 7. CONSIGNMENT EFFICIENCY
+  // 8. WEEKLY ACTIVITY HEATMAP
+  const heatmap = extra?.heatmap || Array.from({ length: 7 }, () => [0, 0, 0, 0]);
+  const maxHeat = Math.max(...heatmap.flat(), 1);
+
+  // 9. CONSIGNMENT EFFICIENCY & RADIAL HEALTH
   const consigEfficiency =
     consignmentSummary && consignmentSummary.totalDeliveredPairs > 0
       ? Math.round((consignmentSummary.totalSoldPairs / consignmentSummary.totalDeliveredPairs) * 100)
       : 0;
 
+  // 10. PRODUCTION PIPELINE STAGES
+  const prodOrders = extra?.productionOrders || [];
+  const prodStages = [
+    { id: "planeada", label: "Planeada", color: "#64748B" },
+    { id: "corte", label: "Corte", color: "#D97706" },
+    { id: "pespunte", label: "Pespunte", color: "#EA580C" },
+    { id: "montado", label: "Montado", color: "#2563EB" },
+    { id: "acabado", label: "Acabado", color: "#7C3AED" },
+    { id: "terminada", label: "Terminada", color: "#059669" },
+  ].map((st) => {
+    const matching = prodOrders.filter((o) => o.stage === st.id);
+    return {
+      ...st,
+      count: matching.length,
+      pairs: matching.reduce((a, o) => a + (o.totalPairs || 0), 0),
+    };
+  });
+
+  const topInterest = topProductsInterest.slice(0, 5);
+  const maxInterestViews = Math.max(...topInterest.map((p) => p.views), 1);
+
   return (
     <div className="space-y-6 font-[SpaceGrotesk]">
       {/* =========================================================
-          1. REVENUE & SALES TIMELINE (SVG AREA CHART)
+          0. RADIAL EXECUTIVE HEALTH GAUGES (3 ARCOS SVG)
+      ========================================================= */}
+      <div className="bg-white border border-[#B1C7D4]/60 p-5 rounded-lg shadow-xs">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-[#5E1C23]" />
+            <h3 className="font-archivo text-xs uppercase tracking-wider text-[#605246]">
+              Indicadores de Salud del Negocio (Tiempo Real)
+            </h3>
+          </div>
+          <span className="text-[10px] font-mono text-emerald-700 font-bold uppercase">
+            100% Datos Reales
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <RadialGauge
+            label="Margen Neto Real"
+            value={Math.max(0, extra?.netMarginPercent ?? 0)}
+            sublabel={
+              totalPeriodIncome > 0
+                ? `Utilidad sobre $${totalPeriodIncome.toLocaleString("es-MX")} MXN`
+                : "Sin facturación acumulada aún"
+            }
+            color="#059669"
+          />
+          <RadialGauge
+            label="Salud de Inventario"
+            value={extra?.inStockModelsPercent ?? 0}
+            sublabel={`${inventory.filter((i) => i.totalPhysical > 0).length} de ${inventory.length} modelos con existencia`}
+            color="#605246"
+          />
+          <RadialGauge
+            label="Eficiencia Consignación"
+            value={consigEfficiency}
+            sublabel={
+              consignmentSummary
+                ? `${consignmentSummary.totalSoldPairs}/${consignmentSummary.totalDeliveredPairs} pares colocados (${consignmentSummary.activePartners} socios)`
+                : "Sin entregas a consignación"
+            }
+            color="#5E1C23"
+          />
+        </div>
+      </div>
+
+      {/* =========================================================
+          1. REVENUE & ORDERS TIMELINE (SVG AREA CHART)
       ========================================================= */}
       <div className="bg-white border border-[#B1C7D4]/60 p-5 sm:p-6 rounded-lg shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 pb-3 border-b border-[#B1C7D4]/30">
@@ -396,10 +529,127 @@ export default function ModernCharts({
       </div>
 
       {/* =========================================================
-          2. FINANCIAL BALANCE (INCOME VS EXPENSES) & ORDER STATUS
+          2. CONVERSION FUNNEL & WEEKLY ACTIVITY HEATMAP
       ========================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Chart 2A: Ingresos vs Gastos Operativos (6 meses) */}
+        {/* Embudo de Conversión Web -> Venta */}
+        <div className="bg-white border border-[#B1C7D4]/60 p-5 sm:p-6 rounded-lg shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#B1C7D4]/30">
+              <div className="flex items-center gap-2">
+                <Filter className="w-4 h-4 text-[#5E1C23]" />
+                <h4 className="font-archivo text-sm text-[#605246] uppercase tracking-wide">
+                  Embudo de Conversión (Tienda → Venta)
+                </h4>
+              </div>
+              <Link href="/admin/reports?tab=trafico" className="text-[10px] font-bold text-[#5E1C23] hover:underline uppercase">
+                Ver Tráfico →
+              </Link>
+            </div>
+
+            <div className="space-y-3">
+              {funnelSteps.map((step, idx) => {
+                const widthPct = step.value > 0 ? Math.max(12, Math.round((step.value / funnelBase) * 100)) : 4;
+                const convFromPrev =
+                  idx > 0 && funnelSteps[idx - 1].value > 0
+                    ? Math.min(100, Math.round((step.value / funnelSteps[idx - 1].value) * 100))
+                    : null;
+                return (
+                  <div key={step.label} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-[#605246]">{step.label}</span>
+                      <div className="flex items-center gap-2 font-mono">
+                        <strong className="text-[#605246]">{step.value.toLocaleString("es-MX")}</strong>
+                        {convFromPrev !== null && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F4F7F9] text-[#5E1C23] font-bold">
+                            {convFromPrev}%
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="w-full h-5 bg-[#F4F7F9] rounded-sm overflow-hidden flex items-center">
+                      <div
+                        className="h-full rounded-sm transition-all duration-500"
+                        style={{ width: `${widthPct}%`, backgroundColor: step.color }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-3 mt-4 border-t border-[#B1C7D4]/30 flex items-center justify-between text-[11px] text-[#849AAD]">
+            <span>Permanencia promedio: <strong className="text-[#605246]">{trafficSummary?.avgDuration || "0m 00s"}</strong></span>
+            <span>Carritos abandonados: <strong className="text-amber-700">{extra?.abandonedCartsCount ?? 0}</strong></span>
+          </div>
+        </div>
+
+        {/* Mapa de Calor Semanal de Actividad (7 días x 4 horarios) */}
+        <div className="bg-white border border-[#B1C7D4]/60 p-5 sm:p-6 rounded-lg shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#B1C7D4]/30">
+              <div className="flex items-center gap-2">
+                <Flame className="w-4 h-4 text-[#5E1C23]" />
+                <h4 className="font-archivo text-sm text-[#605246] uppercase tracking-wide">
+                  Mapa de Calor: Días y Horarios Pico
+                </h4>
+              </div>
+              <span className="text-[10px] text-[#849AAD] font-mono uppercase">Visitas + Ventas</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-5 gap-1.5 text-[10px] font-mono text-[#849AAD] text-center">
+                <div />
+                {HEATMAP_SLOTS.map((slot) => (
+                  <div key={slot}>{slot}</div>
+                ))}
+              </div>
+              {HEATMAP_DAYS.map((day, dIdx) => (
+                <div key={day} className="grid grid-cols-5 gap-1.5 items-center">
+                  <div className="text-[11px] font-bold text-[#605246]">{day}</div>
+                  {HEATMAP_SLOTS.map((slot, sIdx) => {
+                    const count = heatmap[dIdx]?.[sIdx] || 0;
+                    const intensity = count === 0 ? 0 : Math.max(0.2, count / maxHeat);
+                    return (
+                      <div
+                        key={slot}
+                        title={`${day} (${slot}): ${count} interacciones`}
+                        className="h-7 rounded-sm border border-[#B1C7D4]/30 flex items-center justify-center text-[10px] font-mono font-bold transition-transform hover:scale-105"
+                        style={{
+                          backgroundColor:
+                            count === 0 ? "#F8FAFB" : `rgba(94, 28, 35, ${intensity.toFixed(2)})`,
+                          color: intensity > 0.55 ? "#FFFFFF" : "#605246",
+                        }}
+                      >
+                        {count > 0 ? count : "·"}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="pt-3 mt-3 border-t border-[#B1C7D4]/30 flex items-center justify-between text-[10px] text-[#849AAD]">
+            <span>Ideal para programar pauta en redes y envíos de Newsletter</span>
+            <div className="flex items-center gap-1">
+              <span>Bajo</span>
+              <span className="w-3 h-3 rounded-xs bg-[#F8FAFB] border border-[#B1C7D4]" />
+              <span className="w-3 h-3 rounded-xs bg-[#5E1C23]/30" />
+              <span className="w-3 h-3 rounded-xs bg-[#5E1C23]/70" />
+              <span className="w-3 h-3 rounded-xs bg-[#5E1C23]" />
+              <span>Alto</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* =========================================================
+          3. FINANCIAL BALANCE & ORDER STATUS / PAYMENT CHANNELS
+      ========================================================= */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Ingresos vs Gastos Operativos (6 meses) */}
         <div className="bg-white border border-[#B1C7D4]/60 p-5 sm:p-6 rounded-lg shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#B1C7D4]/30">
@@ -428,16 +678,10 @@ export default function ModernCharts({
                     </div>
                     <div className="w-full h-32 flex items-end justify-center gap-1">
                       <div className="w-5/12 bg-[#F4F7F9] h-full flex items-end rounded-t-xs overflow-hidden">
-                        <div
-                          className="w-full bg-emerald-600 rounded-t-xs transition-all"
-                          style={{ height: `${incPct}%` }}
-                        />
+                        <div className="w-full bg-emerald-600 rounded-t-xs transition-all" style={{ height: `${incPct}%` }} />
                       </div>
                       <div className="w-5/12 bg-[#F4F7F9] h-full flex items-end rounded-t-xs overflow-hidden">
-                        <div
-                          className="w-full bg-[#5E1C23] rounded-t-xs transition-all"
-                          style={{ height: `${expPct}%` }}
-                        />
+                        <div className="w-full bg-[#5E1C23] rounded-t-xs transition-all" style={{ height: `${expPct}%` }} />
                       </div>
                     </div>
                     <span className="text-[10px] font-mono text-[#605246] uppercase">{m.label}</span>
@@ -447,28 +691,26 @@ export default function ModernCharts({
             </div>
           </div>
 
-          <div className="pt-3 mt-3 border-t border-[#B1C7D4]/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div className="flex items-center gap-4 text-[#849AAD]">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600" />
-                Ingresos: <strong className="text-[#605246]">${totalPeriodIncome.toLocaleString("es-MX")}</strong>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-xs bg-[#5E1C23]" />
-                Gastos: <strong className="text-[#605246]">${totalPeriodExpenses.toLocaleString("es-MX")}</strong>
-              </span>
-            </div>
+          <div className="pt-3 mt-3 border-t border-[#B1C7D4]/30 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#849AAD]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600" />
+              Ingresos: <strong className="text-[#605246]">${totalPeriodIncome.toLocaleString("es-MX")}</strong>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-xs bg-[#5E1C23]" />
+              Gastos: <strong className="text-[#605246]">${totalPeriodExpenses.toLocaleString("es-MX")}</strong>
+            </span>
           </div>
         </div>
 
-        {/* Chart 2B: Estatus de Pedidos & Cartera de Consignación */}
+        {/* Estatus de Pedidos + Canales de Cobro */}
         <div className="bg-white border border-[#B1C7D4]/60 p-5 sm:p-6 rounded-lg shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#B1C7D4]/30">
               <div className="flex items-center gap-2">
                 <PackageCheck className="w-4 h-4 text-[#5E1C23]" />
                 <h4 className="font-archivo text-sm text-[#605246] uppercase tracking-wide">
-                  Embudo de Pedidos & Consignación
+                  Estatus de Pedidos & Canales de Cobro
                 </h4>
               </div>
               <Link href="/admin/orders" className="text-[10px] font-bold text-[#5E1C23] hover:underline uppercase">
@@ -476,11 +718,11 @@ export default function ModernCharts({
               </Link>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {statusBuckets.map((b) => {
                 const pct = Math.round((b.count / maxStatusCount) * 100);
                 return (
-                  <div key={b.id} className="space-y-1">
+                  <div key={b.id} className="space-y-0.5">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-bold text-[#605246]">{b.label}</span>
                       <span className="font-mono font-bold text-[#605246]">{b.count}</span>
@@ -495,27 +737,40 @@ export default function ModernCharts({
                 );
               })}
             </div>
-          </div>
 
-          {consignmentSummary && (
-            <div className="pt-3 mt-4 border-t border-[#B1C7D4]/30 flex items-center justify-between text-[11px] bg-[#FAFBFD] -mx-2 px-2 py-2 rounded">
-              <div className="flex items-center gap-2">
-                <Handshake size={14} className="text-[#5E1C23]" />
-                <span className="text-[#605246]">
-                  Consignación: <strong>{consignmentSummary.totalSoldPairs}/{consignmentSummary.totalDeliveredPairs}</strong> pares vendidos ({consignmentSummary.activePartners} socios)
-                </span>
+            {/* Stacked Payment Channels Bar */}
+            <div className="mt-4 pt-3 border-t border-[#B1C7D4]/30 space-y-2">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase text-[#849AAD]">
+                <CreditCard size={12} className="text-[#5E1C23]" /> Mezcla de Canales de Cobro
               </div>
-              <span className="font-mono font-bold text-[#5E1C23]">{consigEfficiency}% efic.</span>
+              <div className="w-full h-3 rounded-full bg-[#EEF2F6] overflow-hidden flex">
+                {paymentChannels.map((ch) =>
+                  ch.pct > 0 ? (
+                    <div
+                      key={ch.label}
+                      style={{ width: `${ch.pct}%`, backgroundColor: ch.color }}
+                      title={`${ch.label}: $${ch.amount.toLocaleString("es-MX")} (${ch.pct}%)`}
+                    />
+                  ) : null
+                )}
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-[#605246]">
+                {paymentChannels.map((ch) => (
+                  <span key={ch.label} className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: ch.color }} />
+                    {ch.label}: <strong className="font-mono">{ch.pct}%</strong>
+                  </span>
+                ))}
+              </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
 
       {/* =========================================================
-          3. LEATHER DISTRIBUTION & REAL STOCK BY SIZE
+          4. LEATHER DISTRIBUTION & REAL STOCK BY SIZE
       ========================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Chart 3A: Ventas por Tipo de Piel */}
         <div className="bg-white border border-[#B1C7D4]/60 p-5 sm:p-6 rounded-lg shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#B1C7D4]/30">
@@ -528,7 +783,7 @@ export default function ModernCharts({
               <span className="text-[10px] text-[#849AAD] uppercase font-bold">Real</span>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center gap-6 my-3">
+            <div className="flex flex-col sm:flex-row items-center gap-6 my-2">
               <div className="relative w-36 h-36 flex-shrink-0 flex items-center justify-center">
                 <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
                   <circle cx="50" cy="50" r="38" fill="transparent" stroke="#F4F7F9" strokeWidth="14" />
@@ -594,7 +849,7 @@ export default function ModernCharts({
           </div>
         </div>
 
-        {/* Chart 3B: Disponibilidad REAL de Stock por Talla */}
+        {/* Stock Real por Talla */}
         <div className="bg-white border border-[#B1C7D4]/60 p-5 sm:p-6 rounded-lg shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#B1C7D4]/30">
@@ -658,10 +913,9 @@ export default function ModernCharts({
       </div>
 
       {/* =========================================================
-          4. PRODUCT INTEREST & EXPENSES BY CATEGORY
+          5. TOP DESIRED MODELS & OPERATING EXPENSES
       ========================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Chart 4A: Modelos Más Vistos / Interés en Tienda */}
         <div className="bg-white border border-[#B1C7D4]/60 p-5 sm:p-6 rounded-lg shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#B1C7D4]/30">
@@ -713,12 +967,11 @@ export default function ModernCharts({
                 <strong className="text-[#605246]">{trafficSummary.uniqueVisitors}</strong> visitantes ·{" "}
                 <strong className="text-[#605246]">{trafficSummary.pageViews}</strong> vistas
               </span>
-              <span className="font-mono">Permanencia prom: {trafficSummary.avgDuration}</span>
+              <span className="font-mono">Permanencia: {trafficSummary.avgDuration}</span>
             </div>
           )}
         </div>
 
-        {/* Chart 4B: Distribución de Gastos Operativos */}
         <div className="bg-white border border-[#B1C7D4]/60 p-5 sm:p-6 rounded-lg shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-[#B1C7D4]/30">
@@ -748,10 +1001,7 @@ export default function ModernCharts({
                       </span>
                     </div>
                     <div className="w-full h-2.5 bg-[#EEF2F6] rounded-sm overflow-hidden">
-                      <div
-                        className="h-full bg-[#605246] rounded-sm"
-                        style={{ width: `${Math.max(cat.share, 5)}%` }}
-                      />
+                      <div className="h-full bg-[#605246] rounded-sm" style={{ width: `${Math.max(cat.share, 5)}%` }} />
                     </div>
                   </div>
                 ))}
@@ -762,9 +1012,49 @@ export default function ModernCharts({
           <div className="pt-3 mt-4 border-t border-[#B1C7D4]/30 flex items-center justify-between text-[11px] text-[#849AAD]">
             <span>Control fiscal CFDI 4.0 & recibos</span>
             <Link href="/admin/reports" className="font-bold text-[#5E1C23] hover:underline">
-              Ir al Centro de Reportes →
+              Ir a Solo Reportes →
             </Link>
           </div>
+        </div>
+      </div>
+
+      {/* =========================================================
+          6. WORKSHOP PRODUCTION PIPELINE & POSTVENTA PULSE
+      ========================================================= */}
+      <div className="bg-white border border-[#B1C7D4]/60 p-5 sm:p-6 rounded-lg shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-[#B1C7D4]/30">
+          <div className="flex items-center gap-2">
+            <Factory className="w-4 h-4 text-[#5E1C23]" />
+            <h4 className="font-archivo text-sm text-[#605246] uppercase tracking-wide">
+              Pipeline de Taller & Postventa
+            </h4>
+          </div>
+          <div className="flex items-center gap-3 text-[11px]">
+            <Link href="/admin/production" className="font-bold text-[#5E1C23] hover:underline uppercase">
+              Taller →
+            </Link>
+            <Link href="/admin/postventa" className="font-bold text-[#605246] hover:underline uppercase">
+              Garantías ({extra?.openTicketsCount ?? 0}) →
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {prodStages.map((st) => (
+            <div
+              key={st.id}
+              className="p-3 bg-[#FAFBFD] border border-[#B1C7D4]/50 rounded-md text-center space-y-1"
+            >
+              <div className="w-full h-1.5 rounded-full mb-2" style={{ backgroundColor: st.color }} />
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#849AAD]">
+                {st.label}
+              </div>
+              <div className="font-archivo text-xl text-[#605246]">{st.count}</div>
+              <div className="text-[10px] font-mono text-[#5E1C23] font-bold">
+                {st.pairs} pares
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>

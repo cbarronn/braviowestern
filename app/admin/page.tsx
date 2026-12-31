@@ -28,10 +28,42 @@ export default async function AdminDashboardPage() {
   const reports = db.getCommercialReports();
   const consignmentRecords = db.getConsignmentRecords();
   const consignmentPartners = db.getConsignmentPartners();
+  const productionOrders = db.getProductionOrders();
+  const abandonedCarts = db.getAbandonedCarts();
+  const returnTickets = db.getReturnTickets();
 
   const activeOrders = orders.filter((o) => o.status !== "cancelled");
   const totalSales = activeOrders.reduce((acc, o) => acc + o.total, 0);
   const totalStockPairs = inventory.reduce((acc, item) => acc + (item.totalPhysical || 0), 0);
+
+  // Build real 7x4 weekly activity heatmap (visits + orders)
+  const heatmap = Array.from({ length: 7 }, () => [0, 0, 0, 0]);
+  const addHeatPoint = (iso?: string, weight = 1) => {
+    if (!iso) return;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return;
+    const dayIdx = (d.getDay() + 6) % 7;
+    const hr = d.getHours();
+    const slotIdx = hr < 12 ? 0 : hr < 16 ? 1 : hr < 20 ? 2 : 3;
+    heatmap[dayIdx][slotIdx] += weight;
+  };
+  (reports.trafficAnalytics?.recentVisits || []).forEach((v: any) => addHeatPoint(v.timestamp, 1));
+  activeOrders.forEach((o) => addHeatPoint(o.createdAt, 3));
+
+  const inStockModelsCount = inventory.filter((i) => i.totalPhysical > 0).length;
+  const extraAnalytics = {
+    netMarginPercent: Number(financial.netMarginPercent) || 0,
+    inStockModelsPercent:
+      inventory.length > 0 ? Math.round((inStockModelsCount / inventory.length) * 100) : 0,
+    totalProductViews: reports.productInterest?.totalProductViews || 0,
+    totalAddToCarts: reports.productInterest?.totalAddToCarts || 0,
+    heatmap,
+    productionOrders,
+    abandonedCartsCount: abandonedCarts.filter((c) => c.status === "abandoned").length,
+    openTicketsCount: returnTickets.filter(
+      (t) => t.status !== "completado" && t.status !== "rechazado"
+    ).length,
+  };
 
   const EXPENSE_LABELS: Record<string, string> = {
     publicidad: "Publicidad & Marketing",
@@ -185,7 +217,7 @@ export default async function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* 7 Executive Real-Time Operational Charts */}
+      {/* 11 Executive Real-Time Operational Charts */}
       <ModernCharts
         orders={orders}
         inventory={inventory}
@@ -194,6 +226,7 @@ export default async function AdminDashboardPage() {
         topProductsInterest={topProductsInterest}
         consignmentSummary={consignmentSummary}
         trafficSummary={trafficSummary}
+        extra={extraAnalytics}
       />
 
       {/* Quick Action Navigation Cards — Ventas primero */}
