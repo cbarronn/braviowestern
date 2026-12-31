@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import * as XLSX from "xlsx";
+import { buildExcelBuffer } from "@/lib/excel/workbook";
 import { db } from "@/lib/data/mock-db";
+
+export const dynamic = "force-dynamic";
 
 const LAYOUT_HEADERS = [
   "SKU",
@@ -33,6 +35,7 @@ export async function GET(req: NextRequest) {
     let rows: Record<string, string | number>[] = [];
 
     if (mode === "export") {
+      await db.refreshFromStorage(true);
       const products = db.getProducts();
       rows = products.map((p) => {
         const extraImgs = (p.images || [])
@@ -115,35 +118,6 @@ export async function GET(req: NextRequest) {
       ];
     }
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(rows, { header: LAYOUT_HEADERS });
-
-    // Set readable column widths
-    ws["!cols"] = [
-      { wch: 18 }, // SKU
-      { wch: 30 }, // Nombre
-      { wch: 40 }, // Subtitulo
-      { wch: 14 }, // Precio_MXN
-      { wch: 15 }, // Precio_Anterior
-      { wch: 26 }, // Tipo_Piel
-      { wch: 16 }, // Color
-      { wch: 12 }, // Genero
-      { wch: 14 }, // Coleccion
-      { wch: 26 }, // Construccion
-      { wch: 12 }, // Estado
-      { wch: 45 }, // Descripcion
-      { wch: 42 }, // Imagen_Principal
-      { wch: 45 }, // Imagenes_Extra
-      { wch: 22 }, // Horma
-      { wch: 24 }, // Suela
-      { wch: 14 }, // Tubo
-      { wch: 14 }, // Tacon
-      { wch: 18 }, // Forro
-      { wch: 38 }, // Tallas_Stock
-    ];
-
-    XLSX.utils.book_append_sheet(wb, ws, "Catalogo_Productos");
-
     const instructions = [
       { Campo: "SKU", Obligatorio: "SI", Descripcion: "Código único del producto. Si el SKU ya existe en el catálogo, se ACTUALIZA; si es nuevo, se CREA." },
       { Campo: "Nombre", Obligatorio: "SI (en nuevos)", Descripcion: "Nombre comercial del modelo." },
@@ -154,17 +128,26 @@ export async function GET(req: NextRequest) {
       { Campo: "Imagenes_Extra", Obligatorio: "NO", Descripcion: "Rutas o URLs separadas por ' | ' (barra vertical) para el visor 360°." },
       { Campo: "Tallas_Stock", Obligatorio: "NO", Descripcion: "Formato 'Talla:Cantidad' separado por coma. Ej: 25 MX:3, 26 MX:5, 27 MX:4" },
     ];
-    const wsInfo = XLSX.utils.json_to_sheet(instructions);
-    wsInfo["!cols"] = [{ wch: 18 }, { wch: 16 }, { wch: 85 }];
-    XLSX.utils.book_append_sheet(wb, wsInfo, "Instrucciones");
 
-    const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+    const buffer = await buildExcelBuffer([
+      {
+        name: "Catalogo_Productos",
+        headers: LAYOUT_HEADERS,
+        rows,
+        colWidths: [18, 30, 40, 14, 15, 26, 16, 12, 14, 26, 12, 45, 42, 45, 22, 24, 14, 14, 18, 38],
+      },
+      {
+        name: "Instrucciones",
+        rows: instructions,
+        colWidths: [18, 16, 85],
+      },
+    ]);
     const filename =
       mode === "export"
         ? `BRAVIO_Catalogo_Actual_${new Date().toISOString().slice(0, 10)}.xlsx`
         : "BRAVIO_Layout_Catalogo.xlsx";
 
-    return new NextResponse(buffer, {
+    return new NextResponse(new Uint8Array(buffer), {
       status: 200,
       headers: {
         "Content-Type":

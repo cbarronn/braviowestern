@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
-import * as XLSX from "xlsx";
+import { buildExcelBuffer } from "@/lib/excel/workbook";
 import { db } from "@/lib/data/mock-db";
+
+export const dynamic = "force-dynamic";
 
 const TYPE_LABELS: Record<string, string> = {
   produccion: "Entrada Producción / Taller",
@@ -14,6 +16,7 @@ const TYPE_LABELS: Record<string, string> = {
 
 export async function GET() {
   try {
+    await db.refreshFromStorage(true);
     const kardex = db.getKardex();
     const rows = kardex.map((k) => ({
       Folio: k.folio,
@@ -31,8 +34,7 @@ export async function GET() {
       Usuario: k.user,
     }));
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(
+    const finalRows =
       rows.length > 0
         ? rows
         : [
@@ -51,30 +53,18 @@ export async function GET() {
               Motivo_Observaciones: "",
               Usuario: "",
             },
-          ]
-    );
+          ];
 
-    ws["!cols"] = [
-      { wch: 16 },
-      { wch: 20 },
-      { wch: 26 },
-      { wch: 12 },
-      { wch: 18 },
-      { wch: 28 },
-      { wch: 10 },
-      { wch: 14 },
-      { wch: 12 },
-      { wch: 12 },
-      { wch: 18 },
-      { wch: 42 },
-      { wch: 20 },
-    ];
-
-    XLSX.utils.book_append_sheet(wb, ws, "Kardex_Inventario");
-    const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+    const buffer = await buildExcelBuffer([
+      {
+        name: "Kardex_Inventario",
+        rows: finalRows,
+        colWidths: [16, 20, 26, 12, 18, 28, 10, 14, 12, 12, 18, 42, 20],
+      },
+    ]);
     const filename = `BRAVIO_Kardex_Inventario_${new Date().toISOString().slice(0, 10)}.xlsx`;
 
-    return new NextResponse(buffer, {
+    return new NextResponse(new Uint8Array(buffer), {
       status: 200,
       headers: {
         "Content-Type":

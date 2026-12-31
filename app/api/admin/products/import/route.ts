@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import * as XLSX from "xlsx";
+import { readSpreadsheetRows } from "@/lib/excel/workbook";
 import { db } from "@/lib/data/mock-db";
 import { Product, ProductVariant } from "@/lib/types";
 
@@ -72,22 +72,7 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    const workbook = XLSX.read(buffer, { type: "buffer" });
-    const sheetName =
-      workbook.SheetNames.find((n) => n.toLowerCase().includes("catalogo")) ||
-      workbook.SheetNames[0];
-
-    if (!sheetName) {
-      return NextResponse.json(
-        { error: "El archivo no contiene hojas válidas." },
-        { status: 400 }
-      );
-    }
-
-    const sheet = workbook.Sheets[sheetName];
-    const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(sheet, {
-      defval: "",
-    });
+    const rawRows = await readSpreadsheetRows(buffer, file.name);
 
     if (rawRows.length === 0) {
       return NextResponse.json(

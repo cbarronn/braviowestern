@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
-import * as XLSX from "xlsx";
+import { buildExcelBuffer } from "@/lib/excel/workbook";
 import { db } from "@/lib/data/mock-db";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
+    await db.refreshFromStorage(true);
     const partners = db.getConsignmentPartners();
     const records = db.getConsignmentRecords();
 
@@ -85,35 +88,27 @@ export async function GET() {
       }
     }
 
-    const wb = XLSX.utils.book_new();
-    const ws1 = XLSX.utils.json_to_sheet(
-      partnerRows.length > 0
-        ? partnerRows
-        : [{ Tienda_Socio: "Sin socios registrados aún" }]
-    );
-    ws1["!cols"] = [
-      { wch: 26 }, { wch: 20 }, { wch: 15 }, { wch: 24 }, { wch: 18 },
-      { wch: 14 }, { wch: 12 }, { wch: 10 }, { wch: 14 }, { wch: 14 },
-      { wch: 14 }, { wch: 18 }, { wch: 22 }, { wch: 20 }, { wch: 14 }, { wch: 18 },
-    ];
-    XLSX.utils.book_append_sheet(wb, ws1, "Resumen_Socios");
-
-    const ws2 = XLSX.utils.json_to_sheet(
-      detailRows.length > 0
-        ? detailRows
-        : [{ Folio: "Sin entregas a consignación registradas aún" }]
-    );
-    ws2["!cols"] = [
-      { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 24 },
-      { wch: 16 }, { wch: 28 }, { wch: 10 }, { wch: 16 }, { wch: 12 },
-      { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 18 }, { wch: 22 },
-    ];
-    XLSX.utils.book_append_sheet(wb, ws2, "Detalle_Consignacion");
-
-    const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+    const buffer = await buildExcelBuffer([
+      {
+        name: "Resumen_Socios",
+        rows:
+          partnerRows.length > 0
+            ? partnerRows
+            : [{ Tienda_Socio: "Sin socios registrados aún" }],
+        colWidths: [26, 20, 15, 24, 18, 14, 12, 10, 14, 14, 14, 18, 22, 20, 14, 18],
+      },
+      {
+        name: "Detalle_Consignacion",
+        rows:
+          detailRows.length > 0
+            ? detailRows
+            : [{ Folio: "Sin entregas a consignación registradas aún" }],
+        colWidths: [16, 14, 14, 16, 24, 16, 28, 10, 16, 12, 12, 10, 10, 18, 22],
+      },
+    ]);
     const filename = `BRAVIO_Reporte_Consignacion_${new Date().toISOString().slice(0, 10)}.xlsx`;
 
-    return new NextResponse(buffer, {
+    return new NextResponse(new Uint8Array(buffer), {
       status: 200,
       headers: {
         "Content-Type":
